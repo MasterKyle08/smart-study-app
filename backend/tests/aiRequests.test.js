@@ -308,6 +308,48 @@ test('free bundled outputs send the source once and preserve summary and quiz pr
   assert.equal(calls[0].payload.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
 });
 
+test('long free uploads send the full source in one call with room for the largest supported instructions', async () => {
+  for(const env of [{},{GOOGLE_FREE_INPUT_TOKENS_PER_MINUTE:'8000'}]) {
+    const limit=require('../utils/source').generationSourceLimit({},env);
+    const source='START '+ 'Midterm content. '.repeat(2500).slice(0,limit-10)+' END';
+    const calls=[];
+    const ai=loadService('ai.js',{
+      './googleRequest':{createGoogleRequester:()=>async(payload,options)=>{
+        calls.push(payload);
+        return {modelName:options.modelName,data:{candidates:[{content:{parts:[{text:JSON.stringify({summary:'Fixture summary',flashcards:[{term:'Term',definition:'Answer'}],quiz:[{questionText:'Question?',questionType:'short_answer',correctAnswer:'Answer'}]})}]}}]}};
+      }},
+      './usage':{recordRequest:async()=>{}},
+    },env);
+    await ai.generateStudyMaterials(source,{
+      wantsSummary:true,wantsFlashcards:true,wantsQuiz:true,
+      summaryKeywords:Array(250).fill('x'),summaryNegativeKeywords:Array(250).fill('y'),summaryAudiencePurpose:'z'.repeat(500),
+      quizOptions:{numQuestions:1,questionTypes:['multiple_choice','select_all','short_answer','numeric','coding_trace','worked_problem'],difficulty:'hard'},
+    });
+    assert.equal(calls.length,1);
+    assert.ok(calls[0].contents[0].parts[0].text.includes(source),'All input text reaches the provider payload');
+    assert.ok(require('../services/googleRequest').estimateInputTokens(calls[0])<=Number(env.GOOGLE_FREE_INPUT_TOKENS_PER_MINUTE||14000),'Instructions and schema remain within minute admission');
+  }
+});
+
+test('uploads and regeneration use the same larger coverage limit and keep the original text', async () => {
+  let saved;
+  const file=loadService('file.js',{
+    './ai':{generateSummary:async()=> 'Fixture summary'},
+    '../models/Session':{create:async row=>{saved=row;return {id:99}}},
+  });
+  const source='Source '+ 'x'.repeat(29990);
+  const upload=await file.processUploadedText({extractedText:source,outputFormats:['summary'],userId:9});
+  assert.ok(!upload.warnings.some(value=>value.includes('generation limit')));
+  assert.equal(saved.extractedText,source);
+  const regeneration=await file.processUploadedText({extractedText:source,outputFormats:['summary'],userId:null});
+  assert.ok(!regeneration.warnings.some(value=>value.includes('generation limit')));
+  const oversized=await file.processUploadedText({extractedText:source.repeat(2),outputFormats:['summary'],userId:null});
+  assert.ok(oversized.warnings.some(value=>value.includes('32,000-character')));
+  const configured=loadService('file.js',{'./ai':{generateSummary:async()=> 'Fixture summary'},'../models/Session':{}},{FREE_MAX_SOURCE_CHARS:'20000'});
+  const limited=await configured.processUploadedText({extractedText:source,outputFormats:['summary'],userId:null});
+  assert.ok(limited.warnings.some(value=>value.includes('20,000-character')));
+});
+
 test('free bundles retain usable sections without extra regeneration calls', async () => {
   let calls = 0;
   const ai = loadService('ai.js', {

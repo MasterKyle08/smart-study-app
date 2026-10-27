@@ -278,7 +278,7 @@ test('the shared free pool admits only its remaining allowance across concurrent
 test('large documents retain beginning/middle/end within budget and disclose omitted text', () => {
   const source = 'BEGINNING ' + 'a'.repeat(30000) + ' MIDDLE ' + 'b'.repeat(30000) + ' ENDING';
   const selected = selectSource(source);
-  assert.ok(selected.text.length <= 14000);
+  assert.ok(selected.text.length <= 32000);
   for (const marker of ['BEGINNING', 'MIDDLE', 'ENDING']) assert.ok(selected.text.includes(marker));
   assert.match(selected.warning, /some content is omitted/);
 });

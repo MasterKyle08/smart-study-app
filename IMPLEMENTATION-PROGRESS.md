@@ -76,3 +76,12 @@ Statuses: not complete / partial / complete. Complete means implemented and vali
 ## Final navigation correction
 
 Account is hidden by default and shown only after authentication. Desktop/mobile menus place it immediately after Dashboard and before Admin. Dashboard/admin pages now apply the shared authentication navigation state. Browser fixtures confirmed all three roles on every main page and captured navigation screenshots.
+
+## 2026-10-27 follow-up: release authorized
+
+- Free generation now defaults to 32,000 source characters instead of 14,000. Upload/regeneration warnings and AI prompts share one limit policy. Premium stays at 40,000; the 120,000-character raw upload limit is unchanged.
+- `FREE_MAX_SOURCE_CHARS` is configurable and capped by the configured minute input-token allowance, with 3,000 estimated tokens reserved for prompt/schema overhead. Provider estimates are approximate; Google still enforces its own project quotas.
+- This expands single-request input; it does not implement automatic full-document chunking. Oversized material still gets an omission warning. Existing saved uploads retain their source and can be regenerated after release.
+- Added `deploy/oracle/MONITORING.md` with a private JSON import recipe that preserves existing server settings. Corrected the monitoring hint/README to use inline `GCP_SERVICE_ACCOUNT_JSON`, matching Oracle preflight.
+- Validation: 100 backend tests, Oracle startup check and Tailwind build passed. Monitoring JSON quoting was checked with dummy PEM/newline/dollar/apostrophe values. No live AI, email, monitoring credential, or database operations were performed; the Ubuntu import recipe was not executed on the server.
+- The user subsequently authorized committing and pushing this follow-up. Confirm GitHub Actions and public health before reporting deployment complete.

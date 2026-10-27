@@ -25,6 +25,7 @@ Optional settings in the server `.env` (defaults work without editing your exist
 GOOGLE_FREE_FALLBACK_MODEL=gemma-4-26b-a4b-it
 GOOGLE_FREE_REQUEST_INTERVAL_MS=4000
 GOOGLE_FREE_INPUT_TOKENS_PER_MINUTE=14000
+FREE_MAX_SOURCE_CHARS=32000
 GOOGLE_FREE_PRIMARY_TIMEOUT_MS=25000
 GOOGLE_FREE_FALLBACK_COOLDOWN_MS=300000
 ```
@@ -33,7 +34,9 @@ Set `GOOGLE_FREE_FALLBACK_MODEL=none` to use only the configured primary. A free
 
 Google's per-project/per-model RPM, input-token and daily limits still apply. [Check your actual AI Studio limits](https://ai.google.dev/gemini-api/docs/rate-limits) and adjust pacing to your allowance. The 14,000-token default leaves headroom under the 16,000 input-tokens/minute limit reported by this project's Google error; it is not a universal Gemma allowance. Text estimates use roughly one token per three characters plus overhead and are reconciled after success. Images have an approximate reservation because their tokenization varies. Pacing is a best-effort aid, not an exact provider quota meter.
 
-Quotas belong to the Google project, not each API key. Manual local testing uses the same project as the live app and consumes the same allowance. Two deployments do not share this in-memory limiter, and restarting the app clears its estimates without resetting Google's quota. Traffic from AI Studio or other tools also consumes the allowance. To test without competing with the live site, use a separate Google project with its own free Gemma key in private `.env.local`; another key in the existing project will not separate the quota.
+The generation text limit defaults to **32,000 characters**, up from 14,000. Characters and tokens are different units: the 14,000 input-token minute setting is unchanged. Source selection reserves 3,000 estimated tokens for instructions/schema and clamps the selected character cap to the remaining allowance. `FREE_MAX_SOURCE_CHARS` can lower the cap, or increase it when the project's verified token allowance permits. Premium retains 40,000 characters. Larger inputs are still explicitly sampled with an omission warning; this is not automatic full-document chunking. PDF page count is not a reliable measure of extracted length. Uploads and saved-session regeneration share this policy, and free multi-output generation still sends the source once.
+
+Quotas belong to the Google project, not each API key. Manual local testing uses the same project as the live app and consumes the same allowance. App processes sharing Turso coordinate minute reservations through the database after the corresponding schema release; process pacing is an extra safeguard. Local development against the older schema falls back to private minute state until restarted after deployment. Restarting does not reset Google's quota. Traffic from AI Studio or other tools also consumes the allowance. To test without competing with the live site, use a separate Google project with its own free Gemma key in private `.env.local`; another key in the existing project will not separate the quota.
 
 For the reported failure, one successful summary used 4,932 input tokens while quiz and flashcard calls received HTTP 429 with a roughly 43-second retry hint. The old upload flow sent the source independently for all three outputs. The displayed count came from successful Google responses only, so it could not show rejected calls or other project traffic. The UI now labels it as successful API responses and explicitly excludes rejected attempts. This minute-quota issue contributes to a low API success rate but does not establish the cause of every historical failure.
 

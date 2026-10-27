@@ -15,7 +15,7 @@ const {
 } = require('../utils/studyContent');
 const usage = require('./usage');
 const { parseGoogleUsageMetadata, estimateTokens } = require('../utils/usageMath');
-const { selectSource } = require('../utils/source');
+const { selectSource, generationSourceLimit } = require('../utils/source');
 
 const FREE_API_KEY = (process.env.GOOGLE_FREE_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '');
 const PREMIUM_API_KEY = (process.env.GOOGLE_PREMIUM_API_KEY || '').replace(/['"]/g, '');
@@ -39,8 +39,6 @@ function fallbackFor(modelName, premium) {
 function invalidOutput(message,modelName){require('./aiTelemetry').record({model:modelName,outcome:'invalid-output',status:502});return Object.assign(new Error(message),{statusCode:502});}
 function validatedFeedback(parsed,options){if(!parsed||!['correct','incorrect','partial'].includes(parsed.correctness)||typeof parsed.feedback!=='string'||!parsed.feedback.trim())throw invalidOutput('The AI returned unusable grading feedback. Your answer has not been scored. Try again.',modelFor(options));return {correctness:parsed.correctness,feedback:parsed.feedback.trim().slice(0,2000)};}
 
-const FREE_MAX_SOURCE_CHARS = 14000;
-const PREMIUM_MAX_SOURCE_CHARS = 40000;
 const FREE_MAX_QUIZ_QUESTIONS = 10;
 const PREMIUM_MAX_QUIZ_QUESTIONS = 15;
 const REQUEST_TIMEOUT_MS = 90000;
@@ -82,7 +80,7 @@ function tokensFromGoogleResponse(data, contents) {
 }
 
 function maxSourceChars(options = {}) {
-  return isPremiumRequest(options) ? PREMIUM_MAX_SOURCE_CHARS : FREE_MAX_SOURCE_CHARS;
+  return generationSourceLimit({ premium: isPremiumRequest(options) }, process.env);
 }
 
 function truncateSource(text, options = {}) {

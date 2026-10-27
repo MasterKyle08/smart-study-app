@@ -224,4 +224,5 @@ Back up your private configuration and keep source code in GitHub. Oracle boot-v
 - **Local health works but website times out:** check Oracle ingress rules, public subnet route, host firewall, and Caddy logs.
 - **HTTPS certificate:** run `getent ahostsv4 study.132-145-197-174.sslip.io`, confirm ports 80/443 are reachable, and inspect Caddy logs. If the free DNS service hits a shared certificate limit, use `study.132-145-197-174.nip.io` in `SITE_ADDRESS` and billing URLs, then redeploy. Keep certificate volumes.
 - **Admin email:** ensure `SMTP_PASS` is the Gmail app password with display spaces removed, owner login is the Outlook address, and email delivery errors are checked in app logs. Do not switch the public app to development mode to retrieve codes.
+- **Google Cloud Monitoring:** follow [MONITORING.md](MONITORING.md) to import a private service-account JSON into the server environment. Leave credential-file path variables empty for this Docker setup.
 - **Port in use:** inspect `sudo ss -lntp`; review any host nginx/apache/Caddy installation before stopping it.

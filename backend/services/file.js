@@ -1,6 +1,6 @@
 const Session = require("../models/Session");
 const aiService = require("./ai");
-const { selectSource } = require("../utils/source");
+const { selectSource, generationSourceLimit } = require("../utils/source");
 
 async function processUploadedText({
   extractedText,
@@ -29,6 +29,7 @@ async function processUploadedText({
   }
 
   const aiOptions = { premium };
+  const coverage = selectSource(extractedText, generationSourceLimit(aiOptions, process.env)).warning;
   const wantsSummary =
     outputFormats.includes("summary") || outputFormats.includes("all");
   const wantsFlashcards =
@@ -176,7 +177,6 @@ async function processUploadedText({
     results.warnings.push(
       `Quiz: The AI returned ${generatedQuiz.length} of ${Math.min(Number(quizOptions.numQuestions), premium ? 15 : 10)} requested questions.`,
     );
-  const coverage = selectSource(extractedText, premium ? 40000 : 14000).warning;
   if (coverage) results.warnings.push(coverage);
   results.citations = require("../utils/citations").attach(
     extractedText,

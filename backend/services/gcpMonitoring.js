@@ -99,7 +99,7 @@ async function getDailyGenerativeLanguageRequests() {
       configured: false,
       used: null,
       limit: parseInt(process.env.GEMMA_DAILY_BUDGET || '1500', 10),
-      note: 'Set GCP_PROJECT_ID and GOOGLE_APPLICATION_CREDENTIALS (service account JSON) to pull live Cloud Monitoring stats. This never runs in the browser.',
+      note: 'Set GCP_PROJECT_ID and GCP_SERVICE_ACCOUNT_JSON to pull Cloud Monitoring stats. The service-account credential stays on the server.',
     };
   }
   const projectId = projectIdFrom(sa);

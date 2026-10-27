@@ -9,6 +9,35 @@ const {
 } = require('../utils/studyContent');
 const { reviewCard, isDue } = require('../utils/srs');
 const { usageDate, userKeyFrom, estimateTokens, parseGoogleUsageMetadata } = require('../utils/usageMath');
+const { selectSource, generationSourceLimit } = require('../utils/source');
+
+test('free generation keeps a 32,000-character document intact instead of sampling it', () => {
+  const source = 'DOCUMENT START ' + 'Study material. '.repeat(2200).slice(0,31969) + ' DOCUMENT END';
+  assert.ok(source.length <= 32000 && source.length > 14000);
+  const selected = selectSource(source, generationSourceLimit({}, {}));
+  assert.equal(selected.text, source);
+  assert.equal(selected.warning, null);
+});
+
+test('document allowance respects configured character and minute budgets without raising Premium limits', () => {
+  assert.equal(generationSourceLimit({}, {}), 32000);
+  assert.equal(generationSourceLimit({}, {FREE_MAX_SOURCE_CHARS:'20000'}), 20000);
+  assert.equal(generationSourceLimit({}, {FREE_MAX_SOURCE_CHARS:'100000'}), 33000);
+  assert.equal(generationSourceLimit({}, {GOOGLE_FREE_INPUT_TOKENS_PER_MINUTE:'8000'}), 15000);
+  assert.equal(generationSourceLimit({premium:true}, {FREE_MAX_SOURCE_CHARS:'100000'}), 40000);
+  for(const env of [{FREE_MAX_SOURCE_CHARS:'NaN'}, {FREE_MAX_SOURCE_CHARS:'0'}, {FREE_MAX_SOURCE_CHARS:'120001'}, {GOOGLE_FREE_INPUT_TOKENS_PER_MINUTE:'3000'}]) {
+    assert.throws(()=>generationSourceLimit({},env),error=>error.statusCode===503);
+  }
+});
+
+test('larger documents still disclose omissions and retain all three sampled regions', () => {
+  const source='START '+ 'a'.repeat(40000)+' MIDDLE '+ 'b'.repeat(40000)+' END';
+  const selected=selectSource(source, generationSourceLimit({}, {}));
+  assert.ok(selected.text.length<=32000);
+  for(const marker of ['START','MIDDLE','END'])assert.ok(selected.text.includes(marker));
+  assert.match(selected.warning,/32,000-character/);
+  assert.match(selected.warning,/some content is omitted/);
+});
 
 test('recoverJson parses fenced JSON and truncated arrays', () => {
   const fenced = recoverJson('```json\n[{"term":"A","definition":"B"}]\n```');

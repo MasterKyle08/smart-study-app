@@ -148,7 +148,7 @@ Never put API keys, Twilio tokens, Stripe secrets, or a Google service-account J
 
 The public meter calls **your** backend only: `GET /api/usage/quota` returns `{ used, limit }`. Google Cloud credentials never go to the browser.
 
-Optional Cloud Monitoring (admin + public meter if configured): set `GCP_PROJECT_ID` and `GOOGLE_APPLICATION_CREDENTIALS` to a service account with `roles/monitoring.viewer`. The metric is `serviceruntime.googleapis.com/api/request_count` on `generativelanguage.googleapis.com`. It can lag several minutes. Job enforcement still uses Smart Study’s own count.
+Optional Cloud Monitoring (admin + public meter if configured): set `GCP_PROJECT_ID` and inline `GCP_SERVICE_ACCOUNT_JSON` for a service account with `roles/monitoring.viewer`. Follow [Oracle monitoring setup](deploy/oracle/MONITORING.md) to import the downloaded JSON privately and apply the environment settings. The metric is `serviceruntime.googleapis.com/api/request_count` on `generativelanguage.googleapis.com`. It can lag several minutes. Job enforcement still uses Smart Study’s own count.
 
 ## Admin
 
