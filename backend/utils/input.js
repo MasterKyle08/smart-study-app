@@ -227,6 +227,7 @@ function validateAiBody(body) {
         !["image/png", "image/jpeg", "image/webp"].includes(image.mimeType) ||
         typeof image.data !== "string" ||
         image.data.length > 3000000 ||
+        (image.page !== undefined && (!Number.isInteger(image.page) || image.page < 1 || image.page > 100)) ||
         !/^[A-Za-z0-9+/=\r\n]+$/.test(image.data)
       )
         throw bad("Invalid or oversized image.");

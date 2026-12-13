@@ -4,6 +4,7 @@ Object.assign(process.env, {
   TURSO_DATABASE_URL: 'file::memory:', TURSO_AUTH_TOKEN: '',
   JWT_SECRET: 'browser-fixture-only-signing-secret', ADMIN_EMAIL: 'owner@local.test',
   LOCAL_DEVELOPMENT: '1', LOCAL_FREE_ONLY: '1',
+  LOCAL_STATE_DATABASE_URL: 'file::memory:',
 });
 for (const key of Object.keys(process.env)) {
   if (/^(GOOGLE_|GCP_|STRIPE_|PAYPAL_|LEMONSQUEEZY_|SMTP_|TWILIO_|RESEND_|ADSENSE_)/.test(key)) delete process.env[key];

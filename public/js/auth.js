@@ -97,6 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 localStorage.setItem('userPlan', response.user.plan || 'free');
                 localStorage.setItem('userIsAdmin', response.user.isAdmin ? '1' : '0');
                 updateNav(true, response.user.email, response.user.plan || 'free', Boolean(response.user.isAdmin));
+                window.dispatchEvent(new CustomEvent('studyAuthChanged', { detail: { user: response.user } }));
                 if (typeof window.refreshUsageMeter === 'function') window.refreshUsageMeter();
                 setTimeout(() => {
                     toggleElementVisibility('authModal', false);
@@ -125,6 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.removeItem('userPlan');
         localStorage.removeItem('userIsAdmin');
         updateNav(false);
+        window.dispatchEvent(new CustomEvent('studyAuthChanged', { detail: { user: null } }));
         if (window.location.pathname.includes('dashboard.html')) {
             window.location.href = '/';
         }
@@ -152,6 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
             localStorage.setItem('userPlan', user.plan || 'free');
             localStorage.setItem('userIsAdmin', user.isAdmin ? '1' : '0');
             updateNav(true, user.email, user.plan || 'free', Boolean(user.isAdmin));
+            window.dispatchEvent(new CustomEvent('studyAuthChanged', { detail: { user } }));
             if (typeof window.refreshUsageMeter === 'function') window.refreshUsageMeter();
         } catch (_error) {
             window.StudyState?.clearPrivateStorage();
@@ -160,6 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
             localStorage.removeItem('userPlan');
             localStorage.removeItem('userIsAdmin');
             updateNav(false);
+            window.dispatchEvent(new CustomEvent('studyAuthChanged', { detail: { user: null } }));
         }
     }
 

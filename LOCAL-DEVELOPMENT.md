@@ -46,3 +46,5 @@ Screenshots/reports are written under `.local/artifacts`, `test-results`, and `p
 Review the changes and test results before authorizing a commit/push. See `AGENTS.md` for the release steps future agents must follow.
 
 Local login/admin sessions use ignored `.local/development-state.sqlite`. Dummy-user study data stays in shared Turso. Recovery/password changes/account deletion are disabled locally to protect shared identities. Folder organization needs the next authorized production schema upgrade; upload generation and regeneration work against the prior schema. Restart local development after deployment to join shared minute admission.
+
+Regents tutor tools open under `/regents` for an existing admin. On localhost, send a verification code and read the six digits in the server terminal. Local Regents drafts, assignments, attempts, and verification records live in the private SQLite database. Use a dummy student account for assignment checks.

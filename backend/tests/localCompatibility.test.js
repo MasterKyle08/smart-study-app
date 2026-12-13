@@ -23,6 +23,8 @@ Object.assign(process.env, {
   GOOGLE_PREMIUM_API_KEY: "",
   GOOGLE_FREE_REQUEST_INTERVAL_MS: "0",
 });
+for (const key of Object.keys(process.env))
+  if (/^(SMTP_|RESEND_|TWILIO_)/.test(key)) delete process.env[key];
 const anchor = require("@libsql/client").createClient({
   url: process.env.TURSO_DATABASE_URL,
 });
@@ -43,6 +45,11 @@ test.before(async () => {
     "DROP TABLE AiMonthlySpend",
     "DROP TABLE AiRequestEvents",
     "ALTER TABLE Users DROP COLUMN session_version",
+    "ALTER TABLE Users DROP COLUMN premium_gifted",
+    "DROP TABLE RegentsAttempts",
+    "DROP TABLE RegentsAssignments",
+    "DROP TABLE RegentsQuizzes",
+    "DROP TABLE AdminOtps",
     "ALTER TABLE Sessions DROP COLUMN citations",
     "ALTER TABLE Sessions DROP COLUMN folder",
     "ALTER TABLE Sessions DROP COLUMN tags",
@@ -101,6 +108,45 @@ test("local login and logout use private state without migrating shared accounts
   assert.equal(await localState.hasColumn("Users", "session_version"), false);
   const reliability=await require('../services/aiTelemetry').dashboard();
   assert.equal(reliability.providerAttempts,0);
+});
+
+test('local admin verification and Regents assignments use only private storage', async () => {
+  const tutor = await User.create('local-tutor@example.test', 'test-only-hash');
+  await User.updateFields(tutor.id, { role: 'admin' });
+  const student = await User.create('local-regents-student@example.test', 'test-only-hash');
+  const tutorToken = await login.issue(tutor);
+  const studentToken = await login.issue(student);
+  const request = async (path, token, method = 'GET', body) => fetch(base + '/api' + path, {
+    method,
+    headers: { cookie: token, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const session = 'ss_token=' + tutorToken;
+  let code;
+  const originalWarn = console.warn;
+  console.warn = (value) => { code ||= typeof value === 'string' ? value.match(/^\[admin-otp:dev\].* code=(\d{6})$/)?.[1] : undefined; };
+  try {
+    const response = await request('/admin/unlock/start', session, 'POST', {});
+    assert.equal(response.status, 200, await response.text());
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.match(code, /^\d{6}$/);
+  const unlocked = await request('/admin/unlock/confirm', session, 'POST', { code });
+  assert.equal(unlocked.status, 200, await unlocked.text());
+  const verified = session + '; ' + unlocked.headers.get('set-cookie').split(';')[0];
+  const drafts = await request('/regents/tutor/quizzes', verified);
+  assert.equal(drafts.status, 200);
+  const { presets } = await drafts.json();
+  assert.ok(presets.some((preset) => preset.id === 'algebra-ii-diagnostic'));
+  const assignment = await request('/regents/tutor/assignments', verified, 'POST', {
+    quizId: 'algebra-ii-diagnostic', email: student.email,
+  });
+  assert.equal(assignment.status, 200);
+  const { id } = await assignment.json();
+  const assigned = await request('/regents/assigned/' + id, 'ss_token=' + studentToken);
+  assert.equal((await assigned.json()).course, 'algebra-ii');
+  assert.deepEqual((await db.execute("SELECT name FROM sqlite_master WHERE name IN ('RegentsAssignments', 'RegentsQuizzes', 'AdminOtps')")).rows, []);
 });
 test("local saved materials and free admission work with the previous schema", async () => {
   const user = await User.create("dummy-study@example.test", "test-only-hash");

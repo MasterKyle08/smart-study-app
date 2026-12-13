@@ -3,7 +3,7 @@ const fs = require("node:fs"),
 const { pathToFileURL } = require("node:url");
 const { createClient } = require("@libsql/client");
 const { db } = require("../models/db");
-let privateState, ready, minuteClient;
+let privateState, ready, minuteClient, regentsReady;
 function local() {
   return (
     process.env.LOCAL_DEVELOPMENT === "1" &&
@@ -23,10 +23,29 @@ async function securityDB() {
     ready = privateState.batch([
       "CREATE TABLE IF NOT EXISTS AuthSessions(id TEXT PRIMARY KEY,user_id INTEGER,version INTEGER,created_at TEXT DEFAULT CURRENT_TIMESTAMP,expires_at INTEGER,last_seen_at TEXT DEFAULT CURRENT_TIMESTAMP,label TEXT,admin_generation INTEGER DEFAULT 0)",
       "CREATE TABLE IF NOT EXISTS AiMinuteReservations(id TEXT PRIMARY KEY,pool TEXT,model TEXT,tokens INTEGER,created_at INTEGER)",
+      require("../models/adminOtpSchema")({ local: true }),
+      "CREATE INDEX IF NOT EXISTS otp_user_purpose ON AdminOtps (user_id, purpose, id DESC)",
     ]);
   }
   await ready;
   return privateState;
+}
+async function regentsDB() {
+  if (!local()) return db;
+  const client = await securityDB();
+  if (!regentsReady) {
+    regentsReady = client.batch(require('../models/regentsSchema').localSchema).then(async () => {
+      const { rows } = await client.execute('PRAGMA table_info(RegentsAssignments)');
+      if (!rows.some(({ name }) => name === 'source_quiz_id')) {
+        await client.execute('ALTER TABLE RegentsAssignments ADD COLUMN source_quiz_id TEXT');
+      }
+      return client;
+    }).catch((error) => {
+      regentsReady = null;
+      throw error;
+    });
+  }
+  return regentsReady;
 }
 async function minuteDB() {
   if (!local()) return db;
@@ -47,4 +66,4 @@ async function hasColumn(table, column) {
   const result = await db.execute(`PRAGMA table_info(${table})`);
   return result.rows.some((row) => row.name === column);
 }
-module.exports = { local, securityDB, minuteDB, hasColumn };
+module.exports = { local, securityDB, minuteDB, hasColumn, regentsDB };

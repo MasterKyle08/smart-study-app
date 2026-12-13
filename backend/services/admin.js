@@ -6,6 +6,8 @@ const PremadeQuiz = require('../models/PremadeQuiz');
 const FlashcardReview = require('../models/FlashcardReview');
 const { db } = require('../models/db');
 const usage = require('./usage');
+const { resolvePlan, hasPremiumGift, premiumSource } = require('./auth');
+const { writeTransaction } = require('../utils/transaction');
 const otp = require('./otp');
 const notify = require('./notify');
 const gcpMonitoring = require('./gcpMonitoring');
@@ -34,7 +36,9 @@ function publicAdminUser(user) {
   return {
     id: Number(user.id),
     email: user.email,
-    plan: user.plan || 'free',
+    plan: resolvePlan(user),
+    premiumSource: premiumSource(user),
+    premiumGifted: hasPremiumGift(user),
     role: isAdminUser(user) ? 'admin' : 'user',
     isAdmin: isAdminUser(user),
     isOwner: isOwnerUser(user),
@@ -47,8 +51,8 @@ function publicAdminUser(user) {
   };
 }
 
-async function writeAudit({ actor, action, targetType, targetId, targetEmail, details, ip }) {
-  await db.execute({
+async function writeAudit({ actor, action, targetType, targetId, targetEmail, details, ip }, client = db) {
+  await client.execute({
     sql: `INSERT INTO AdminAuditLog (actor_id, actor_email, action, target_type, target_id, target_email, details, ip)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
@@ -120,14 +124,14 @@ async function startUnlock(user, ip) {
     channel: factor.channel === 'dev' ? 'dev' : factor.channel,
     ip,
   });
-  await writeAudit({ actor: user, action: 'otp_requested', targetType: 'admin', targetId: user.id, targetEmail: user.email, details: { purpose: 'admin_unlock', channel: issued.channel }, ip });
+  if (!require('./localState').local()) await writeAudit({ actor: user, action: 'otp_requested', targetType: 'admin', targetId: user.id, targetEmail: user.email, details: { purpose: 'admin_unlock', channel: issued.channel }, ip });
   return issued;
 }
 
 async function confirmUnlock(user, code, ip,sessionId) {
   if (!isAdminUser(user)) throw httpError('Admin access required.', 403);
   await otp.verify({ user, purpose: 'admin_unlock', code });
-  await writeAudit({ actor: user, action: 'admin_unlocked', targetType: 'admin', targetId: user.id, targetEmail: user.email, ip });
+  if (!require('./localState').local()) await writeAudit({ actor: user, action: 'admin_unlocked', targetType: 'admin', targetId: user.id, targetEmail: user.email, ip });
   const updated=await (await require('./localState').securityDB()).execute({sql:'UPDATE AuthSessions SET admin_generation=admin_generation+1 WHERE id=? AND user_id=? RETURNING admin_generation',args:[sessionId,user.id]});
   if(!updated.rows.length)throw httpError('Sign in again before unlocking admin.',401);
   return signAdminToken(user,{id:sessionId,generation:Number(updated.rows[0].admin_generation)});
@@ -169,7 +173,7 @@ async function getUserDetail(userId,query={}) {
   const page=await Session.listSummaries(user.id,require('../utils/page').page(query));
   const sessions=page.sessions;
   const quizzes = await PremadeQuiz.listByUserId(user.id);
-  const usageSnap = await usage.snapshot({ user, premium: user.plan === 'premium' });
+  const usageSnap = await usage.snapshot({ user, premium: resolvePlan(user) === 'premium' });
   return {
     user: publicAdminUser(user),
     nextCursor:page.nextCursor,
@@ -212,21 +216,36 @@ async function setBan({ actor, targetId, banned, reason, password, ip }) {
 }
 
 async function setPlan({ actor, targetId, plan, password, ip }) {
+  if (!['free', 'premium'].includes(plan)) throw httpError('Choose whether to grant or revoke the gift.', 400);
+  if (require('./localState').local() && !process.env.TURSO_DATABASE_URL.startsWith('file:')) {
+    throw httpError('Manage Premium gifts on the live site or an isolated fixture.', 503);
+  }
   await verifyPassword(actor, password);
-  const target = await User.findById(targetId);
-  if (!target) throw httpError('User not found.', 404);
-  const next = plan === 'premium' ? 'premium' : 'free';
-  const updated = await User.updateFields(target.id, { plan: next, billing_provider: 'manual', premium_until: null });
-  await writeAudit({
-    actor,
-    action: 'plan_changed',
-    targetType: 'user',
-    targetId: target.id,
-    targetEmail: target.email,
-    details: { from: target.plan, to: next },
-    ip,
+  const enabled = plan === 'premium';
+  const updated = await writeTransaction(async (tx) => {
+    const { rows } = await tx.execute({
+      sql: 'SELECT id, email, plan, billing_provider, premium_gifted FROM Users WHERE id=?',
+      args: [targetId],
+    });
+    const target = rows[0];
+    if (!target) throw httpError('User not found.', 404);
+    await tx.execute({
+      sql: `UPDATE Users SET premium_gifted=?,
+            plan=CASE WHEN billing_provider='manual' THEN 'free' ELSE plan END
+            WHERE id=?`,
+      args: [Number(enabled), target.id],
+    });
+    if (hasPremiumGift(target) !== enabled) await writeAudit({
+      actor,
+      action: enabled ? 'premium_gift_granted' : 'premium_gift_revoked',
+      targetType: 'user',
+      targetId: target.id,
+      targetEmail: target.email,
+      ip,
+    }, tx);
+    return target.id;
   });
-  return publicAdminUser(updated);
+  return publicAdminUser(await User.findById(updated));
 }
 
 async function setRole({ actor, targetId, role, password, ip }) {

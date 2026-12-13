@@ -1,0 +1,82 @@
+const math = String.raw;
+
+module.exports = {
+  id: 'algebra-i-diagnostic',
+  title: 'Algebra I Regents diagnostic',
+  description: 'Ten original questions covering equations, systems, functions, quadratics, and data. Allow about 25 minutes.',
+  published: true,
+  revision: 1,
+  questions: [
+    {
+      type: 'choice', skill: 'Linear equations', points: 1, workPoints: 0,
+      prompt: math`Solve \(3(x-4)=2x+5\).`,
+      options: [math`\(x=-7\)`, math`\(x=1\)`, math`\(x=9\)`, math`\(x=17\)`],
+      answer: 3,
+      explanation: math`Distribute to get \(3x-12=2x+5\). Subtract \(2x\) and add \(12\), giving \(x=17\).`,
+    },
+    {
+      type: 'equation', skill: 'Linear inequalities', points: 2, workPoints: 1, form: 'equivalent',
+      prompt: math`Solve \(-2x+7\ge 15\). Enter an inequality for \(x\) and show your work.`,
+      answer: math`x\le -4`,
+      explanation: math`Subtract \(7\) to get \(-2x\ge 8\). Dividing by \(-2\) reverses the inequality, giving \(x\le -4\).`,
+      rubric: '1 work point for isolating the variable with valid operations and showing that the inequality reverses when dividing by a negative.',
+    },
+    {
+      type: 'point', skill: 'Systems of equations', points: 2, workPoints: 1,
+      prompt: math`Plot the solution to the system \(y=x+1\) and \(y=-2x+7\). Show how you found the point.`,
+      answer: [[2, 3]],
+      explanation: math`Set \(x+1=-2x+7\), so \(3x=6\). Substitute \(x=2\) into \(y=x+1\) to get \(y=3\).`,
+      rubric: '1 work point for a valid substitution, elimination, or graphical method showing how the intersection was found.',
+    },
+    {
+      type: 'line', skill: 'Graphing linear functions', points: 1, workPoints: 0,
+      prompt: math`Graph \(y=-\frac{1}{2}x+3\). Plot any two distinct points on the line.`,
+      answer: [[0, 3], [2, 2]],
+      explanation: math`The y-intercept is \((0,3)\). Move two units right and one down to reach \((2,2)\).`,
+      rubric: '',
+    },
+    {
+      type: 'equation', skill: 'Factoring quadratics', points: 2, workPoints: 1, form: 'factored',
+      prompt: math`Factor \(x^2+5x+6\) completely. Show how you chose the factors.`,
+      answer: '(x+2)(x+3)',
+      explanation: math`The numbers \(2\) and \(3\) add to \(5\) and multiply to \(6\), so the factorization is \((x+2)(x+3)\).`,
+      rubric: '1 work point for identifying the factor pair and showing its sum and product, or another valid factoring method.',
+    },
+    {
+      type: 'choice', skill: 'Interpreting quadratic graphs', points: 1, workPoints: 0,
+      prompt: math`The graph shows \(f(x)=(x-2)^2-3\). Which point is its vertex?`,
+      graph: { kind: 'quadratic', coefficients: [1, -4, 1] },
+      options: [math`\((-2,-3)\)`, math`\((2,-3)\)`, math`\((2,3)\)`, math`\((-3,2)\)`],
+      answer: 1,
+      explanation: math`The square is zero when \(x=2\), so the minimum is \(f(2)=-3\) and the vertex is \((2,-3)\).`,
+    },
+    {
+      type: 'choice', skill: 'Exponential models', points: 1, workPoints: 0,
+      prompt: math`A population starts at \(200\) and increases by \(15\%\) each year. Which model gives the population after \(t\) years?`,
+      options: [math`\(200+15t\)`, math`\(200(0.85)^t\)`, math`\(200(1.15)^t\)`, math`\(200(0.15)^t\)`],
+      answer: 2,
+      explanation: math`Each year the population is \(100\%+15\%=115\%\) of the previous amount. The yearly multiplier is \(1.15\).`,
+    },
+    {
+      type: 'choice', skill: 'Interpreting data', points: 1, workPoints: 0,
+      prompt: math`For the data \(2,4,6,8,30\), which measure of center is less affected by the unusually large value \(30\)?`,
+      options: ['Mean', 'Median', 'Both are affected equally', 'Neither is a measure of center'],
+      answer: 1,
+      explanation: math`The median uses the middle position and equals \(6\). The mean uses every value and is pulled upward to \(10\).`,
+    },
+    {
+      type: 'equation', skill: 'Evaluating functions', points: 1, workPoints: 0, form: 'equivalent',
+      prompt: math`If \(f(x)=x^2-2x\), find \(f(-3)\). Enter a number.`,
+      answer: '15',
+      explanation: math`Substitute \(-3\) for both instances of \(x\), giving \((-3)^2-2(-3)=9+6=15\).`,
+      rubric: '',
+    },
+    {
+      type: 'equation', skill: 'Rational numbers', points: 1, workPoints: 0, form: 'equivalent',
+      prompt: math`Find the exact value of \(\frac{3}{4}-\frac{1}{6}\).`,
+      answer: math`\frac{7}{12}`,
+      explanation: math`Use denominator \(12\): \(\frac{9}{12}-\frac{2}{12}=\frac{7}{12}\).`,
+      rubric: '',
+    },
+  ],
+};

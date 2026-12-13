@@ -146,7 +146,7 @@ router.post('/users/:id/plan', authenticateToken, requireAdminSession, async (re
       password: req.body && req.body.password,
       ip: req.ip,
     });
-    res.json({ user, message: `Plan set to ${user.plan}.` });
+    res.json({ user, message: user.premiumGifted ? 'Premium gift granted.' : 'Premium gift revoked.' });
   } catch (error) {
     handle(res, error);
   }

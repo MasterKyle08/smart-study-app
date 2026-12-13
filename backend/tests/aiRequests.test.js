@@ -180,6 +180,35 @@ test('premium JSON authentication error is not followed by another format reques
   assert.equal(calls, 1);
 });
 
+test('Algebra I drafts preserve math, validate provider data, and request structured Premium output', async () => {
+  const calls = [];
+  const draft = {
+    prompt: 'Solve \\(2x=8\\).', skill: 'Linear equations', explanation: 'Divide to get \\(x=4\\).',
+    points: 1, workPoints: 0, rubric: '', mathAnswer: 'x=4', form: 'equivalent',
+  };
+  const ai = loadService('ai.js', {
+    './aiTelemetry': { record: () => {} },
+    './googleRequest': { createGoogleRequester: () => async (payload, options) => {
+      calls.push(payload);
+      return { modelName: options.modelName, data: { candidates: [{ content: { parts: [{ text: JSON.stringify(draft) }] } }] } };
+    } },
+    './usage': { recordRequest: async () => {} },
+  });
+  const configuration = { topic: 'Linear equations', type: 'equation', difficulty: 'easy' };
+  const result = await ai.generateRegentsDraft(configuration, { premium: true });
+  assert.equal(result.answer, 'x=4');
+  assert.match(result.prompt, /\\\(2x=8\\\)/);
+  assert.ok(calls[0].generationConfig.responseSchema);
+  assert.match(calls[0].contents[0].parts[0].text, /NYS Next Generation Algebra I Regents/);
+  await ai.generateRegentsDraft({ ...configuration, course: 'algebra-ii' }, { premium: true });
+  assert.match(calls[1].contents[0].parts[0].text, /NYS Next Generation Algebra II Regents/);
+  draft.mathAnswer = 'x=5';
+  await assert.rejects(ai.generateRegentsDraft(configuration, { premium: true }), /does not match/);
+  draft.mathAnswer = 'x/x';
+  await assert.rejects(ai.generateRegentsDraft(configuration, { premium: true }), { statusCode: 502 });
+  assert.equal(calls.length, 4);
+});
+
 test('all rate-limited study outputs preserve HTTP 429', async () => {
   const fail = async () => { throw Object.assign(new Error('Quota exhausted'), { statusCode: 429 }); };
   const file = loadService('file.js', {

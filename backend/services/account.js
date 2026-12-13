@@ -123,6 +123,7 @@ async function exportData(user) {
     sql: "SELECT * FROM FlashcardReviews WHERE user_id=?",
     args: [user.id],
   });
+  const regents = require('./regents');
   return {
     format: "smart-study-account-v1",
     exportedAt: new Date().toISOString(),
@@ -130,6 +131,9 @@ async function exportData(user) {
     sessions: study.rows,
     quizzes: quizzes.rows,
     reviews: reviews.rows,
+    regentsAssignments: await regents.exportAssignments(user.id),
+    regentsQuizzes: await regents.exportQuizzes(user.id),
+    regentsLessonProgress: await require('./regentsLessons').progress(user.id),
   };
 }
 async function erase(user, passwordValue) {
@@ -156,6 +160,7 @@ async function erase(user, passwordValue) {
 async function eraseData(id, assertLock) {
   await writeTransaction(async (tx) => {
     if (assertLock) await assertLock(tx);
+    await require('./regents').eraseData(tx, id);
     for (const table of [
       "FlashcardReviews",
       "Sessions",

@@ -8,6 +8,7 @@ const { isOwnerUser, isAdminUser, maskPhone } = require('../utils/adminRules');
 const { normalizeEmail } = require('../utils/identity');
 
 const PUBLIC_COLUMNS = 'id, email, created_at, plan, role, is_owner, is_banned, banned_at, ban_reason, phone, phone_verified, stripe_customer_id, billing_provider, premium_until, session_version';
+const PLAN_COLUMNS = `${PUBLIC_COLUMNS}, premium_gifted`;
 
 function formatUser(row, { includePhone = false, includePassword = false } = {}) {
   if (!row) return null;
@@ -98,7 +99,7 @@ class User {
    */
   static async findById(id) {
     // Select only necessary fields, excluding password_hash for security where possible
-    const sql = `SELECT ${PUBLIC_COLUMNS} FROM Users WHERE id = ?`;
+    const sql = `SELECT ${PLAN_COLUMNS} FROM Users WHERE id = ?`;
     const params = [id];
     try {
       const result = await db.execute({ sql, args: params });
@@ -132,7 +133,9 @@ class User {
   static async search({ q = '', limit = 50, offset = 0 } = {}) {
     const take = Math.min(100, Math.max(1, Number(limit) || 50));
     const skip = Math.max(0, Number(offset) || 0);
-    let sql = `SELECT ${PUBLIC_COLUMNS} FROM Users`;
+    const { hasColumn } = require('../services/localState');
+    const columns = await hasColumn('Users', 'premium_gifted') ? PLAN_COLUMNS : PUBLIC_COLUMNS;
+    let sql = `SELECT ${columns} FROM Users`;
     const args = [];
     if (q && String(q).trim()) {
       sql += ' WHERE LOWER(email) LIKE ?';

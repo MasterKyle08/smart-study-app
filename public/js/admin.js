@@ -20,6 +20,13 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/"/g, '&quot;');
   }
 
+  function planLabel(user) {
+    if (user.premiumSource === 'paid') return user.premiumGifted ? 'Paid Premium · Gift also active' : 'Paid Premium';
+    if (user.premiumGifted) return 'Gifted Premium';
+    if (user.plan === 'premium') return 'Premium (configured)';
+    return 'Free';
+  }
+
   function setVisible(id, show) {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('hidden', !show);
@@ -162,7 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
       box.innerHTML = users.map((user) => `
         <button type="button" class="w-full text-left p-3 rounded-xl border" style="border-color:var(--border);background:var(--surface-2)" data-user-id="${user.id}">
           <span class="font-medium">${escapeHtml(user.email)}</span>
-          <span class="block text-xs mt-1" style="color:var(--muted)">${escapeHtml(user.plan)} · ${user.isAdmin ? 'admin' : 'user'}${user.isBanned ? ' · banned' : ''}${user.isOwner ? ' · owner' : ''}</span>
+          <span class="block text-xs mt-1" style="color:var(--muted)">${planLabel(user)} · ${user.isAdmin ? 'admin' : 'user'}${user.isBanned ? ' · banned' : ''}${user.isOwner ? ' · owner' : ''}</span>
         </button>`).join('');
       addPageControls(box,offset,nextOffset,loadUsers);
       box.querySelectorAll('[data-user-id]').forEach((btn) => {
@@ -190,10 +197,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const you = detail.usage && detail.usage.you;
       box.innerHTML = `
         <h3 class="text-lg font-semibold mb-1">${escapeHtml(user.email)}</h3>
-        <p class="text-xs mb-3" style="color:var(--muted)">id ${user.id} · ${escapeHtml(user.plan)} · ${user.isAdmin ? 'admin' : 'user'}${user.isBanned ? ' · banned' : ''} · phone ${escapeHtml(user.phoneMasked || 'none')}</p>
+        <p class="text-xs mb-3" style="color:var(--muted)">id ${user.id} · ${planLabel(user)} · ${user.isAdmin ? 'admin' : 'user'}${user.isBanned ? ' · banned' : ''} · phone ${escapeHtml(user.phoneMasked || 'none')}</p>
         <p class="text-sm mb-4">Today: ${you ? `${you.jobsUsed} / ${you.jobsLimit} jobs` : 'n/a'}${you && you.bonusJobs ? ` · bonus ${you.bonusJobs}` : ''}</p>
         <div class="flex flex-wrap gap-2 mb-4">
-          <button class="btn-secondary" data-act="plan">${user.plan === 'premium' ? 'Set free' : 'Set premium'}</button>
+          <button class="btn-secondary" data-act="plan">${user.premiumGifted ? 'Revoke Premium gift' : 'Gift Premium'}</button>
           <button class="btn-secondary" data-act="role">${user.isAdmin ? 'Demote' : 'Promote'}</button>
           <button class="btn-secondary" data-act="ban">${user.isBanned ? 'Unban' : 'Ban'}</button>
           <button class="btn-secondary" data-act="quota">Reset quota</button>
@@ -259,14 +266,16 @@ document.addEventListener('DOMContentLoaded', () => {
   async function runUserAction(user, act) {
     try {
       if (act === 'plan') {
-        const next = user.plan === 'premium' ? 'free' : 'premium';
+        const revoke = user.premiumGifted;
         const confirmed = await confirmAction({
-          title: `Set plan to ${next}`,
-          copy: `This does not go through Stripe. ${user.email} will become ${next}.`,
+          title: revoke ? 'Revoke Premium gift' : 'Gift Premium',
+          copy: revoke
+            ? 'Remove this gift. Any paid subscription will still apply.'
+            : 'Give this user the Premium features and limits with no subscription charge.',
           danger: false,
         });
         if (!confirmed) return;
-        await apiAdminUserPlan(user.id, next, confirmed.password);
+        await apiAdminUserPlan(user.id, revoke ? 'free' : 'premium', confirmed.password);
       } else if (act === 'role') {
         const next = user.isAdmin ? 'user' : 'admin';
         const confirmed = await confirmAction({

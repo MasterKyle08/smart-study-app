@@ -30,9 +30,14 @@ async function request(endpoint, method, body = null, requiresAuth = false) {
     
     if (!response.ok) {
       const message = responseData.message || `Request failed with status ${response.status}`;
+      if (responseData.code === 'AI_SIGN_IN_REQUIRED') {
+        window.RegentsChat?.close();
+        document.getElementById('loginNavButton')?.click();
+      }
+      const aiAccessRequired = responseData.code === 'AI_SIGN_IN_REQUIRED';
       const stepUpRequired = response.status === 401 && responseData.code === 'ADMIN_STEP_UP_REQUIRED';
       if (stepUpRequired) window.dispatchEvent(new CustomEvent('adminSessionExpired'));
-      if ((response.status === 401 || response.status === 403) && requiresAuth && !stepUpRequired) {
+      if ((response.status === 401 || response.status === 403) && requiresAuth && !stepUpRequired && !aiAccessRequired) {
         localStorage.removeItem('userEmail');
         if (typeof window !== 'undefined' && typeof window.updateNav === 'function') {
           window.updateNav(false);

@@ -132,9 +132,15 @@ async function init() {
     console.log('PremadeQuizzes update trigger checked/created.');
 
     await addColumnIfMissing("ALTER TABLE Users ADD COLUMN plan TEXT DEFAULT 'free'", 'Users.plan');
+    await addColumnIfMissing('ALTER TABLE Users ADD COLUMN premium_gifted INTEGER NOT NULL DEFAULT 0', 'Users.premium_gifted');
+    await db.batch(require('./regentsSchema').schema);
+    for (const table of ['RegentsQuizzes', 'RegentsAssignments'])
+      await addColumnIfMissing("ALTER TABLE " + table + " ADD COLUMN course TEXT NOT NULL DEFAULT 'algebra-i'", table + '.course');
+    await addColumnIfMissing('ALTER TABLE RegentsAssignments ADD COLUMN source_quiz_id TEXT', 'RegentsAssignments.source_quiz_id');
     await addColumnIfMissing("ALTER TABLE Users ADD COLUMN stripe_customer_id TEXT", 'Users.stripe_customer_id');
     await addColumnIfMissing("ALTER TABLE Users ADD COLUMN billing_provider TEXT", 'Users.billing_provider');
     await addColumnIfMissing('ALTER TABLE Users ADD COLUMN premium_until INTEGER', 'Users.premium_until');
+    await db.execute("UPDATE Users SET premium_gifted=1 WHERE billing_provider='manual' AND plan='premium' AND premium_gifted=0");
     await addColumnIfMissing("ALTER TABLE Users ADD COLUMN role TEXT DEFAULT 'user'", 'Users.role');
     await addColumnIfMissing('ALTER TABLE Users ADD COLUMN is_owner INTEGER DEFAULT 0', 'Users.is_owner');
     await addColumnIfMissing('ALTER TABLE Users ADD COLUMN is_banned INTEGER DEFAULT 0', 'Users.is_banned');
@@ -148,20 +154,7 @@ async function init() {
     await addColumnIfMissing('ALTER TABLE AuthSessions ADD COLUMN admin_generation INTEGER DEFAULT 0', 'AuthSessions.admin_generation');
     await db.execute(`CREATE TABLE IF NOT EXISTS AccountTokens (digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(user_id) REFERENCES Users(id) ON DELETE CASCADE)`);
 
-    await db.execute(`CREATE TABLE IF NOT EXISTS AdminOtps (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL,
-      code_hash TEXT NOT NULL,
-      purpose TEXT NOT NULL,
-      destination TEXT,
-      channel TEXT,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT NOT NULL,
-      attempts INTEGER DEFAULT 0,
-      consumed_at TEXT,
-      ip TEXT,
-      FOREIGN KEY (user_id) REFERENCES Users(id) ON DELETE CASCADE
-    );`);
+    await db.execute(require('./adminOtpSchema')());
     console.log('AdminOtps table checked/created.');
 
     await db.execute(`CREATE TABLE IF NOT EXISTS AdminAuditLog (

@@ -9,7 +9,7 @@ const Session = require('../models/Session');
 const authenticateToken = require('../middleware/auth');
 const authService = require('../services/auth');
 const usage = require('../services/usage');
-const { assertOwnsRecord } = require('../utils/studyContent');
+const { assertOwnsRecord, normalizeQuestionType } = require('../utils/studyContent');
 const FlashcardReview = require('../models/FlashcardReview');
 const aiJob = require('../services/aiJob');
 const { aiInput } = require('../utils/input');
@@ -41,14 +41,22 @@ router.post('/process', async (req, res) => {
     } = req.body;
 
     let sourceText = extractedText || '';
+    const selectedPages = Array.isArray(visionImages) ? visionImages.filter((image) => image.page !== undefined) : [];
+    const processWarnings = [];
     const compact = sourceText.replace(/\[Source:[^\]\n]*\]/g,'').replace(/\s+/g, ' ').trim();
-    const visionNeeded = Array.isArray(visionImages) && visionImages.length > 0 && compact.length < 250;
+    const visionNeeded = Array.isArray(visionImages) && visionImages.length > 0 && (selectedPages.length > 0 || compact.length < 250);
     if (visionNeeded) {
       try {
-        const visionText = await aiService.extractTextFromImages(visionImages.slice(0, 3), { premium });
-        sourceText = [sourceText, visionText].filter(Boolean).join('\n\n').trim();
+        const visionText = await aiService.extractTextFromImages(selectedPages.length ? selectedPages : visionImages, { premium });
+        const visualSource = selectedPages.length ? 'Visual transcription of PDF pages ' + selectedPages.map((image) => image.page).join(', ') + ' (check against the original):\n' + visionText : '';
+        sourceText = (visualSource ? [visualSource, sourceText] : [sourceText, visionText]).filter(Boolean).join('\n\n').trim();
+        if (sourceText.length > 120000) {
+          sourceText = sourceText.slice(0, 120000);
+          processWarnings.push('The combined text and visual transcription reached the upload limit. Some source text was omitted.');
+        }
       } catch (visionError) {
         if (compact.length < 20) throw visionError;
+        if (selectedPages.length) processWarnings.push('Visual transcription failed. Results use extracted text and may omit equations or graphs.');
         console.warn('[/process] Vision extraction failed, continuing with existing text:', visionError.message);
       }
     }
@@ -96,12 +104,13 @@ router.post('/process', async (req, res) => {
     }
     results.quizOptions = quizOptions;
     results.summaryKeywords = summaryKeywordsArray;
+    results.warnings = [...processWarnings, ...(results.warnings || [])];
     return results;
     });
     res.status(200).json(payload);
   } catch (error) {
     console.error("[/process] Error in route handler:", error.message, error.stack ? error.stack.substring(0, 500) : '', error.originalError ? `Original Error: ${error.originalError.message}` : '');
-    res.status(error.statusCode || 500).json({ message: error.message || 'Failed to process content.', usage: error.usage });
+    res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to process content.', usage: error.usage });
   }
 });
 
@@ -121,7 +130,7 @@ router.post('/flashcard-interact', async (req, res) => {
         res.status(200).json(result);
     } catch (error) {
         console.error("[/flashcard-interact] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-        res.status(error.statusCode || 500).json({ message: error.message || 'Failed to process flashcard interaction.' });
+        res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to process flashcard interaction.' });
     }
 });
 
@@ -138,7 +147,7 @@ router.post('/quiz-generate', async (req, res) => {
         });
         res.status(200).json(payload);
     } catch (error) {
-        res.status(error.statusCode || 500).json({ message: error.message || 'Failed to generate quiz.', usage: error.usage });
+        res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to generate quiz.', usage: error.usage });
     }
 });
 
@@ -148,11 +157,12 @@ router.post('/quiz-answer-feedback', async (req, res) => {
         if (!question || userAnswer === undefined) { // userAnswer can be null or empty string
             return res.status(400).json({ message: 'Question object and user answer are required.' });
         }
-        const feedbackData = await withUsageContext(req, ({ premium }) => aiService.getQuizAnswerFeedback(question, userAnswer, { premium }));
+        const objective = ['multiple_choice', 'select_all', 'numeric'].includes(normalizeQuestionType(question.questionType));
+        const feedbackData = await aiJob.run(req, ({ premium }) => aiService.getQuizAnswerFeedback(question, userAnswer, { premium }), { objective });
         res.status(200).json(feedbackData); // Should return { feedback, correctness }
     } catch (error) {
         console.error("[/quiz-answer-feedback] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-        res.status(error.statusCode || 500).json({ message: error.message || 'Failed to get answer feedback.' });
+        res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to get answer feedback.' });
     }
 });
 
@@ -166,7 +176,7 @@ router.post('/quiz-question-explanation', async (req, res) => {
         res.status(200).json(explanationData); // Should return { explanation: string }
     } catch (error) {
         console.error("[/quiz-question-explanation] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-        res.status(error.statusCode || 500).json({ message: error.message || 'Failed to get detailed explanation.' });
+        res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to get detailed explanation.' });
     }
 });
 
@@ -180,7 +190,7 @@ router.post('/quiz-chat', async (req, res) => {
         res.status(200).json(chatResponseData); // Should return { chatResponse, updatedChatHistory }
     } catch (error) {
         console.error("[/quiz-chat] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-        res.status(error.statusCode || 500).json({ message: error.message || 'Failed to process quiz chat.' });
+        res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to process quiz chat.' });
     }
 });
 
@@ -194,7 +204,7 @@ router.post('/quiz-regenerate-question', async (req, res) => {
         res.status(200).json({ question: newQuestion }); // Return the new question object
     } catch (error) {
         console.error("[/quiz-regenerate-question] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-        res.status(error.statusCode || 500).json({ message: error.message || 'Failed to regenerate quiz question.' });
+        res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to regenerate quiz question.' });
     }
 });
 
@@ -262,7 +272,7 @@ router.put('/sessions/:id/regenerate', authenticateToken, async (req, res) => {
     res.status(200).json({ updatedSession: parsedUpdatedSession });
   } catch (error) {
     console.error("[/sessions/:id/regenerate] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-    res.status(error.statusCode || 500).json({ message: error.message || 'Failed to regenerate content.', usage: error.usage });
+    res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to regenerate content.', usage: error.usage });
   }
 });
 
@@ -280,7 +290,7 @@ router.post('/explain-snippet', async (req, res) => {
     res.status(200).json({ explanation });
   } catch (error) {
     console.error("[/explain-snippet] Error:", error.message, error.stack ? error.stack.substring(0,300) : '');
-    res.status(error.statusCode || 500).json({ message: error.message || 'Failed to explain snippet.' });
+    res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to explain snippet.' });
   }
 });
 
@@ -357,7 +367,7 @@ router.post('/practice', async (req, res) => {
     });
     res.status(200).json(payload);
   } catch (error) {
-    res.status(error.statusCode || 500).json({ message: error.message || 'Failed to generate practice set.', usage: error.usage });
+    res.status(error.statusCode || 500).json({ code: error.code, message: error.message || 'Failed to generate practice set.', usage: error.usage });
   }
 });
 

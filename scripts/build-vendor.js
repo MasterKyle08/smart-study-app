@@ -12,6 +12,11 @@ for (const directory of ["cmaps", "standard_fonts", "wasm"])
   });
 fs.copyFileSync(path.join(source, "LICENSE"), path.join(target, "LICENSE"));
 const vendor = path.join(root, "public/vendor");
+const mathlive = path.join(root, "node_modules/mathlive");
+const mathliveTarget = path.join(vendor, "mathlive");
+fs.mkdirSync(mathliveTarget, { recursive: true });
+for (const file of ["mathlive.min.js", "fonts", "LICENSE.txt"])
+  fs.cpSync(path.join(mathlive, file), path.join(mathliveTarget, file), { recursive: true });
 for (const [pkg, files] of [
   ["katex", ["dist/katex.min.js", "dist/katex.min.css", "dist/fonts"]],
   ["mammoth", ["mammoth.browser.min.js"]],

@@ -1,0 +1,332 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const bcrypt = require('bcryptjs');
+
+Object.assign(process.env, {
+  NODE_ENV: 'production', LOCAL_DEVELOPMENT: '0', LOCAL_FREE_ONLY: '0',
+  TURSO_DATABASE_URL: 'file::memory:?cache=shared', TURSO_AUTH_TOKEN: '',
+  JWT_SECRET: 'isolated-regents-fixture', PREMIUM_USER_EMAILS: '',
+  GOOGLE_API_KEY: '', GOOGLE_FREE_API_KEY: '', GOOGLE_PREMIUM_API_KEY: '',
+});
+const anchor = require('@libsql/client').createClient({ url: process.env.TURSO_DATABASE_URL });
+const { db, init, close } = require('../models/db');
+const User = require('../models/User');
+const adm = require('../services/admin');
+const login = require('../services/loginSessions');
+const { normalizeQuestions } = require('../utils/regentsContent');
+const { checkEquation } = require('../utils/regentsMath');
+const diagnostic = require('../models/regentsDiagnostic');
+const algebraTwo = require('../models/regentsAlgebraTwo');
+const password = 'regents-fixture-password';
+let server, base, tutor, student, other, tutorCookie, studentCookie, otherCookie;
+
+async function session(user, adminSession = false) {
+  const token = await login.issue(user);
+  let cookie = 'ss_token=' + token;
+  if (adminSession) {
+    const { sid } = await login.read(token);
+    cookie += '; ss_admin=' + adm.signAdminToken(user, { id: sid, generation: 0 });
+  }
+  return cookie;
+}
+
+test.before(async () => {
+  await init();
+  tutor = await User.create('regents-tutor@example.test', await bcrypt.hash(password, 4));
+  tutor = await User.updateFields(tutor.id, { role: 'admin' });
+  student = await User.create('regents-student@example.test', 'unused');
+  other = await User.create('regents-other@example.test', 'unused');
+  tutorCookie = await session(tutor, true);
+  studentCookie = await session(student);
+  otherCookie = await session(other);
+  server = require('../app').listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = 'http://127.0.0.1:' + server.address().port;
+});
+
+test.after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  await close();
+  anchor.close();
+});
+
+async function request(path, { cookie, method = 'GET', data } = {}) {
+  const response = await fetch(base + '/api' + path, {
+    method, headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+}
+
+test('Lessons cover the full catalog and save only signed-in correct checks', async () => {
+  const library = await request('/regents/lessons');
+  assert.equal(library.data.filter(({ course }) => course === 'algebra-ii').length, 12);
+  assert.equal(library.data.filter(({ course }) => course === 'algebra-i').length, 3);
+  const path = '/regents/lessons/algebra-ii-exponents-complex';
+  const lesson = await request(path);
+  assert.equal(lesson.data.checks.length, 2);
+  assert.equal('answer' in lesson.data.checks[0], false);
+  const check = (answer, cookie) => request(path + '/check/' + lesson.data.checks[0].id, { method: 'POST', cookie, data: { answer } });
+  assert.equal((await check('\\frac{1}{27}')).data.earned, 1);
+  assert.equal((await check('27', otherCookie)).data.earned, 0);
+  assert.deepEqual((await request('/regents/progress', { cookie: otherCookie })).data, []);
+  await check('\\frac{1}{27}', otherCookie);
+  await check('\\frac{1}{27}', otherCookie);
+  assert.equal((await request('/regents/progress', { cookie: otherCookie })).data.length, 1);
+  assert.deepEqual((await request('/regents/progress', { cookie: studentCookie })).data, []);
+  assert.equal((await require('../services/account').exportData(other)).regentsLessonProgress.length, 1);
+  assert.equal((await request('/study/explain-snippet', { method: 'POST', data: { snippet: 'Solve an equation' } })).data.code, 'AI_SIGN_IN_REQUIRED');
+  const objective = await request('/study/quiz-answer-feedback', {
+    method: 'POST', data: { question: { questionType: 'numeric', correctAnswer: '2' }, userAnswer: '2' },
+  });
+  assert.equal(objective.data.correctness, 'correct');
+});
+
+test('Every lesson has full worked examples with renderable math', async () => {
+  const katex = require('katex');
+  const { data: library } = await request('/regents/lessons');
+  for (const { id } of library) {
+    const { data: lesson } = await request('/regents/lessons/' + id);
+    const examples = lesson.blocks.filter(({ steps }) => steps);
+    assert.ok(examples.length >= 3, id);
+    assert.equal(new Set(lesson.blocks.map((block) => block.id)).size, lesson.blocks.length, id);
+    for (const example of examples) {
+      assert.ok(example.steps.length >= 2, example.title);
+      for (const { title, note, equations } of example.steps) {
+        assert.ok(title && (note || equations.length), example.title);
+        for (const formula of equations) {
+          assert.doesNotThrow(() => katex.renderToString(formula, { displayMode: true, throwOnError: true, trust: false }), formula);
+        }
+      }
+    }
+  }
+});
+
+test('Quiz versions are browser-bound, retried safely, and require submission before solution chat', async () => {
+  const ai = require('../services/ai');
+  const original = ai.replyToRegents;
+  const payloads = [];
+  ai.replyToRegents = async (payload) => {
+    payloads.push(payload);
+    if (payload.mode === 'hint' && payloads.length === 1) throw Object.assign(new Error('Fixture timeout'), { statusCode: 503 });
+    return payload.options?.[0] || 'Fixture lesson chat.';
+  };
+  try {
+    const base = '/regents/public/' + diagnostic.id + '/attempts';
+    const start = await request(base, { method: 'POST', data: {} });
+    const id = start.data.attemptId;
+    const attemptPath = base + '/' + id;
+    const cookie = otherCookie + '; ' + start.cookie;
+    assert.equal((await request(attemptPath)).status, 404);
+    assert.deepEqual((await request(attemptPath, { cookie })).data.questions, start.data.questions);
+    const post = (path, data = {}, member = cookie) => request(path, { method: 'POST', cookie: member, data });
+    assert.equal((await post(attemptPath + '/hint/0', {}, start.cookie)).data.code, 'AI_SIGN_IN_REQUIRED');
+    assert.equal((await post(attemptPath + '/review/0', { message: 'Explain' })).status, 400);
+    assert.equal((await post(attemptPath + '/hint/0')).status, 503);
+    const hint = await post(attemptPath + '/hint/0');
+    assert.equal(hint.status, 200);
+    assert.equal((await post(attemptPath + '/hint/0')).data.reply, hint.data.reply);
+    assert.equal(payloads.length, 2);
+    assert.deepEqual(Object.keys(payloads[1].context), ['prompt', 'skill', 'graph']);
+    const responses = diagnostic.questions.map(({ answer }) => ({ answer }));
+    const scored = await post(attemptPath + '/submit', { responses });
+    assert.ok(scored.data.every(({ earned, autoAvailable }) => earned === autoAvailable));
+    assert.equal((await post(attemptPath + '/submit', { responses })).status, 200);
+    assert.equal((await post(attemptPath + '/submit', { responses: responses.map(() => ({})) })).status, 409);
+    assert.equal((await post(attemptPath + '/review/0', { message: 'Explain' })).status, 200);
+    assert.equal(payloads.at(-1).context.solution, diagnostic.questions[0].explanation);
+    assert.equal((await post('/regents/lessons/algebra-i-equations/chat', { message: 'Explain', blockId: 'example' })).status, 200);
+    assert.equal(payloads.at(-1).context.blocks[0].id, 'example');
+    assert.match(payloads.at(-1).context.blocks[0].steps[1].equations[0], /frac/);
+    const retry = await post(base, { previousId: id });
+    assert.equal(retry.status, 200);
+    assert.ok(retry.data.questions.every((question, index) => question.prompt !== start.data.questions[index].prompt));
+    assert.deepEqual(retry.data.questions.map(({ points, standard, type }) => [points, standard, type]),
+      start.data.questions.map(({ points, standard, type }) => [points, standard, type]));
+  } finally { ai.replyToRegents = original; }
+});
+
+test('Tutor number templates produce gradeable questions with distinct choices and snapshot assigned versions', async () => {
+  const { labels, variationQuestion } = require('../utils/regentsVariations');
+  for (const variation of Object.keys(labels)) {
+    for (const type of ['choice', 'equation']) {
+      const source = { type, skill: variation, variation };
+      const [preview] = normalizeQuestions([source]);
+      assert.equal(preview.variation, variation);
+      for (let i = 0; i < 10; i++) {
+        const generated = variationQuestion(preview, variation);
+        delete generated.variation;
+        assert.doesNotThrow(() => normalizeQuestions([generated]));
+      }
+    }
+  }
+  const template = { type: 'equation', skill: 'Linear equations', variation: 'linear' };
+  const draft = await request('/regents/tutor/quizzes', {
+    cookie: tutorCookie, method: 'POST', data: { title: 'Variable linear practice', published: false, questions: [template] },
+  });
+  assert.equal(draft.status, 200, JSON.stringify(draft.data));
+  const assign = () => request('/regents/tutor/assignments', {
+    cookie: tutorCookie, method: 'POST', data: { quizId: draft.data.id, email: other.email },
+  });
+  const a = '/regents/assigned/' + (await assign()).data.id;
+  const b = '/regents/assigned/' + (await assign()).data.id;
+  const read = (path) => request(path, { cookie: otherCookie });
+  const first = await read(a);
+  assert.deepEqual(first.data.questions, (await read(a)).data.questions);
+  assert.notEqual(first.data.questions[0].prompt, (await read(b)).data.questions[0].prompt);
+  assert.equal('variation' in first.data.questions[0], false);
+});
+
+test('Algebra checker handles equivalent forms, inequality direction and domain changes', () => {
+  const fixtures = [
+    ['2(x+3)', '2x+6', undefined, true],
+    ['2x=4', 'x=2', undefined, true],
+    ['-2x>8', 'x<-4', undefined, true],
+    ['x\\le -4', 'x<-4', undefined, false],
+    ['x/x', '1', undefined, false],
+    ['x^2+5x+6', '(x+2)(x+3)', 'factored', false],
+    ['(x+3)(x+2)', '(x+2)(x+3)', 'factored', true],
+    ['\\frac{14}{24}', '\\frac{7}{12}', undefined, true],
+    ['0.3333333333333333', '\\frac{1}{3}', undefined, false],
+    ['\\frac19', '\\frac{1}{9}', undefined, true],
+    ['10i+11', '11+10i', undefined, true],
+    ['i^{23}+i^{26}', '-1-i', undefined, true],
+  ];
+  for (const [input, key, form, correct] of fixtures) assert.equal(checkEquation(input, key, form).correct, correct, input);
+  assert.equal(normalizeQuestions(diagnostic.questions).length, 10);
+  assert.throws(() => normalizeQuestions([{
+    ...diagnostic.questions[0], options: ['\\(x=2\\)', '\\(2x=4\\)', '\\(x=7\\)', '\\(x=8\\)'], answer: 0,
+  }]), /equivalent/);
+});
+
+test('Public diagnostic grades all built-in answers without AI or revealing keys before scoring', async () => {
+  const { status, data } = await request('/regents/public/' + diagnostic.id);
+  assert.equal(status, 200);
+  assert.equal(data.questions.some((question) => 'answer' in question || 'explanation' in question || 'rubric' in question), false);
+  const responses = diagnostic.questions.map((question) => ({ answer: question.answer }));
+  responses[3].answer = [[-2, 4], [4, 1]];
+  const graded = await request('/regents/public/' + diagnostic.id + '/score', {
+    method: 'POST', data: { revision: data.revision, responses },
+  });
+  assert.equal(graded.status, 200, JSON.stringify(graded.data));
+  assert.equal(graded.data.length, 10);
+  assert.ok(graded.data.every((item) => item.earned === item.autoAvailable));
+  assert.equal(graded.data.reduce((sum, item) => sum + item.earned, 0), 10);
+});
+
+test('Quiz authoring, private assignments, immutable question versions and partial credit', async () => {
+  const draft = { title: 'Linear inequalities', course: 'algebra-ii', published: false, questions: [diagnostic.questions[1]] };
+  const save = (data, path = '', method = 'POST', cookie = tutorCookie) =>
+    request('/regents/tutor/quizzes' + path, { cookie, method, data });
+  assert.equal((await save(draft, '', 'POST', otherCookie)).status, 403);
+  const created = await save(draft);
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const quiz = created.data;
+  assert.equal(quiz.course, 'algebra-ii');
+  assert.equal((await request('/regents/public/' + quiz.id)).status, 404);
+  const assignment = await request('/regents/tutor/assignments', {
+    method: 'POST', cookie: tutorCookie, data: { quizId: quiz.id, email: student.email },
+  });
+  assert.equal(assignment.status, 200, JSON.stringify(assignment.data));
+  const id = assignment.data.id;
+  const path = '/regents/assigned/' + id;
+  assert.equal((await request(path, { cookie: otherCookie })).status, 404);
+  assert.equal((await request(path)).status, 401);
+  const initial = await request(path, { cookie: studentCookie });
+  assert.equal(initial.data.questions[0].answer, undefined);
+  assert.equal(initial.data.course, 'algebra-ii');
+  const updated = await save({ ...draft, course: 'algebra-i', revision: quiz.revision, title: 'Edited title', published: true }, '/' + quiz.id, 'PUT');
+  assert.equal(updated.status, 200, JSON.stringify(updated.data));
+  assert.equal((await request('/regents/public/' + quiz.id)).data.title, 'Edited title');
+  assert.equal((await save({ ...draft, revision: quiz.revision }, '/' + quiz.id, 'PUT')).status, 409);
+  const submit = (answer) => request(path + '/submit', {
+    method: 'POST', cookie: studentCookie, data: { responses: [{ answer, work: 'Divide by -2 and flip the sign.' }] },
+  });
+  const graded = await submit('x\\le -4');
+  assert.equal(graded.status, 200, JSON.stringify(graded.data));
+  assert.equal(graded.data.title, draft.title);
+  assert.equal(graded.data.course, 'algebra-ii');
+  assert.equal(graded.data.result[0].earned, 1);
+  assert.equal((await submit('x=5')).data.result[0].response.answer, 'x\\le -4');
+  const tutorPath = '/regents/tutor/assignments/' + id;
+  const review = await request(tutorPath, { cookie: tutorCookie });
+  const result = await request(tutorPath, {
+    method: 'PUT', cookie: tutorCookie,
+    data: { version: review.data.reviewVersion, review: [{ earned: 2, comment: 'Correct inequality reversal.' }] },
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  const final = await request(path, { cookie: studentCookie });
+  assert.equal(final.data.result[0].earned, 2);
+  assert.equal(final.data.result[0].comment, 'Correct inequality reversal.');
+  const erased = require('../services/account');
+  assert.equal((await erased.exportData(student)).regentsAssignments.length, 1);
+  await erased.eraseData(student.id);
+  assert.equal((await request(tutorPath, { cookie: tutorCookie })).status, 404);
+});
+
+test('Algebra II sets cover the 2026 blueprint and score through the public quiz routes', async () => {
+  const expected = [
+    'N-RN.1 N-RN.2 N-CN.1 N-CN.2',
+    'A-SSE.2 A-SSE.3a A-SSE.3c A-APR.2 A-APR.3 A-APR.6 A-CED.1 A-REI.1b A-REI.2 A-REI.4b A-REI.7b A-REI.11',
+    'F-IF.3 F-IF.4 F-IF.6 F-IF.7c F-IF.7e F-IF.8b F-IF.9 F-BF.1a F-BF.1b F-BF.2 F-BF.3b F-BF.4a F-BF.5a F-BF.6 F-BF.7 F-LE.2 F-LE.4 F-LE.5 F-TF.1 F-TF.2 F-TF.4 F-TF.5 F-TF.8',
+    'S-ID.4a S-ID.4b S-ID.6a S-IC.2 S-IC.3 S-IC.4 S-IC.6a S-IC.6b S-CP.1 S-CP.4 S-CP.7',
+  ].join(' ').split(' ');
+  const [mixed, ...topics] = algebraTwo;
+  assert.deepEqual(new Set(topics.flatMap((quiz) => quiz.questions.map((question) => question.standard))), new Set(expected));
+  assert.deepEqual(new Set(mixed.questions.map((question) => question.standard.split('.')[0])), new Set(expected.map((standard) => standard.split('.')[0])));
+  const total = mixed.questions.reduce((sum, question) => sum + question.points, 0);
+  for (const [category, min, max] of [['N', 4, 8], ['A', 30, 39], ['F', 38, 45], ['S', 14, 22]]) {
+    const points = mixed.questions.filter((question) => question.standard.startsWith(category + '-'))
+      .reduce((sum, question) => sum + question.points, 0);
+    assert.ok(points * 100 / total >= min && points * 100 / total <= max, category);
+  }
+  const catalog = await request('/regents/public');
+  const catalogTwo = catalog.data.filter((quiz) => quiz.course === 'algebra-ii');
+  assert.deepEqual(new Set(catalogTwo.map((quiz) => quiz.id)), new Set(algebraTwo.map((quiz) => quiz.id)));
+  assert.deepEqual(catalogTwo.filter((quiz) => quiz.stage).map((quiz) => quiz.order), topics.map((_, index) => index + 1));
+  for (const quiz of algebraTwo) {
+    normalizeQuestions(quiz.questions);
+    const path = '/regents/public/' + quiz.id;
+    const preview = await request(path);
+    assert.equal(preview.data.course, 'algebra-ii');
+    assert.ok(preview.data.questions.every((question) => question.standard && !('answer' in question)));
+    const graded = await request(path + '/score', {
+      method: 'POST', data: { revision: quiz.revision, responses: quiz.questions.map((question) => ({ answer: question.answer })) },
+    });
+    assert.equal(graded.status, 200, quiz.title);
+    assert.ok(graded.data.every((item) => item.earned === item.autoAvailable), quiz.title);
+  }
+  const assignment = await request('/regents/tutor/assignments', {
+    method: 'POST', cookie: tutorCookie, data: { quizId: mixed.id, email: other.email },
+  });
+  assert.equal(assignment.status, 200);
+  const assigned = await request('/regents/assigned/' + assignment.data.id, { cookie: otherCookie });
+  assert.equal(assigned.data.course, 'algebra-ii');
+  assert.equal(assigned.data.questions.length, mixed.questions.length);
+});
+
+test('Premium gift and paid Stripe access are independent', async () => {
+  const target = await User.create('regents-paid@example.test', 'unused');
+  const expiry = Math.floor(Date.now() / 1000) + 3600;
+  await db.execute({
+    sql: "UPDATE Users SET plan='premium',billing_provider='stripe',premium_until=?,stripe_customer_id='cus_regents_fixture' WHERE id=?",
+    args: [expiry, target.id],
+  });
+  const assignPlan = (plan) => request('/admin/users/' + target.id + '/plan', {
+    method: 'POST', cookie: tutorCookie, data: { plan, password },
+  });
+  const gift = await assignPlan('premium');
+  assert.equal(gift.status, 200, JSON.stringify(gift.data));
+  assert.equal(gift.data.user.premiumGifted, true);
+  assert.equal(gift.data.user.premiumSource, 'paid');
+  const revoked = await assignPlan('free');
+  assert.equal(revoked.data.user.premiumGifted, false);
+  assert.equal(revoked.data.user.plan, 'premium');
+  const paid = await User.findById(target.id);
+  assert.equal(paid.stripe_customer_id, 'cus_regents_fixture');
+  assert.equal(paid.premium_until, expiry);
+  await assignPlan('premium');
+  await User.updateFields(target.id, { plan: 'free', premium_until: 0 });
+  const me = await request('/auth/me', { cookie: await session(target) });
+  assert.equal(me.data.user.premiumSource, 'gifted');
+});

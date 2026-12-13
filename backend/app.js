@@ -58,6 +58,7 @@ app.use('/api/usage', usageRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/account', require('./routes/account'));
 app.use('/api/library', require('./routes/library'));
+app.use('/api/regents', require('./routes/regents'));
 
 // Serve static files from the 'public' directory (MOVED DOWN - AFTER API routes and favicon)
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -85,6 +86,10 @@ app.get('/quiz/:slug', (req, res) => {
 
 app.get('/practice', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'practice.html'));
+});
+
+app.get('/regents', (req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'regents.html'));
 });
 
 app.get('/admin', (req, res) => {

@@ -25,6 +25,7 @@
     document.querySelectorAll('#themeSelect, #themeSelectMobile').forEach((select) => {
       if (select) select.value = value;
     });
+    window.dispatchEvent(new Event('studyThemeChanged'));
   }
 
   apply(current());

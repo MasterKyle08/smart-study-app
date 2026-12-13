@@ -15,7 +15,7 @@ try {
     block.className = "mb-6";
     block.dataset.printQuestion = "true";
     const question = document.createElement("h2");
-    question.textContent = `${index + 1}. ${q.questionText}`;
+    question.innerHTML = StudyMath.format(`${index + 1}. ${q.questionText}`);
     block.append(question);
     if (q.codeSnippet) {
       const code = document.createElement("pre");
@@ -25,7 +25,7 @@ try {
     }
     for (const option of q.options || []) {
       const p = document.createElement("p");
-      p.textContent = "□ " + option;
+      p.innerHTML = StudyMath.format("□ " + option);
       block.append(p);
     }
     if (!q.options?.length) {
@@ -35,7 +35,7 @@ try {
     }
     document.getElementById("printQuestions").append(block);
     const answer = document.createElement("p");
-    answer.textContent = `${index + 1}. ${Array.isArray(q.correctAnswer) ? q.correctAnswer.join("; ") : q.correctAnswer}`;
+    answer.innerHTML = StudyMath.format(`${index + 1}. ${Array.isArray(q.correctAnswer) ? q.correctAnswer.join("; ") : q.correctAnswer}`);
     document.getElementById("answerKey").append(answer);
   }
 } catch (error) {

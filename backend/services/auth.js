@@ -19,20 +19,33 @@ function premiumEmails() {
     .filter(Boolean);
 }
 
+function hasPremiumGift(user) {
+  return Boolean(user && (Number(user.premium_gifted) === 1 ||
+    (user.billing_provider === 'manual' && user.plan === 'premium')));
+}
+
+function premiumSource(user) {
+  if (!user) return null;
+  if (user.billing_provider === 'stripe' && user.plan === 'premium' && Number(user.premium_until) * 1000 > Date.now()) return 'paid';
+  if (hasPremiumGift(user)) return 'gifted';
+  if (user.billing_provider === 'stripe') return null;
+  if (user.plan === 'premium' || premiumEmails().includes(String(user.email || '').toLowerCase())) return 'configured';
+  return null;
+}
+
 function resolvePlan(user) {
   if (process.env.NODE_ENV !== 'production' && process.env.LOCAL_FREE_ONLY === '1') return 'free';
-  if (!user) return 'free';
-  if (user.billing_provider === 'stripe' && Number(user.premium_until || 0) * 1000 <= Date.now()) return 'free';
-  if (user.email && premiumEmails().includes(String(user.email).toLowerCase())) return 'premium';
-  return user.plan === 'premium' ? 'premium' : 'free';
+  return premiumSource(user) ? 'premium' : 'free';
 }
 
 function publicUser(user) {
   const { isAdminUser } = require('../utils/adminRules');
+  const plan = resolvePlan(user);
   return {
     id: Number(user.id),
     email: user.email,
-    plan: resolvePlan(user),
+    plan,
+    premiumSource: plan === 'premium' ? premiumSource(user) : null,
     isAdmin: isAdminUser(user),
     isBanned: Boolean(user.isBanned || user.is_banned),
   };
@@ -128,5 +141,7 @@ module.exports = {
   registerUser,
   loginUser,
   resolvePlan,
+  hasPremiumGift,
+  premiumSource,
   publicUser,
 };

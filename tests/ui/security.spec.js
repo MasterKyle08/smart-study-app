@@ -163,6 +163,23 @@ test('the patched PDF reader and worker extract a real fixture without CDN or pr
   expect(extracted).toContain('Hello secure PDF');
 });
 
+test('selected PDF pages send a labeled image even when the page has extractable text', async ({ page }) => {
+  let payload;
+  await page.route('**/api/study/process', async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ json: { summary: 'Worksheet fixture summary.', warnings: [] } });
+  });
+  await page.goto('/');
+  await page.locator('#fileInput').setInputFiles({ name: 'worksheet.pdf', mimeType: 'application/pdf', buffer: pdfFixture() });
+  await page.getByLabel('PDF pages with equations or graphs').fill('1');
+  await page.locator('#processButton').click();
+  await expect(page.locator('#summaryOutput')).toContainText('Worksheet fixture summary.', { timeout: 15000 });
+  expect(payload.extractedText).toContain('Hello secure PDF');
+  expect(payload.visionImages).toHaveLength(1);
+  expect(payload.visionImages[0]).toMatchObject({ page: 1, mimeType: 'image/jpeg' });
+  expect(payload.visionImages[0].data.length).toBeGreaterThan(100);
+});
+
 test('scanned PDF pages reuse one OCR worker and release both workers after the upload', async ({ page }) => {
   await page.route('**/api/study/process', route => route.fulfill({ json: { summary: 'OCR fixture summary.', warnings: [] } }));
   await page.goto('/');

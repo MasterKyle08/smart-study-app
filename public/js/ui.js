@@ -125,39 +125,8 @@ function setupTabs(tabLinkContainerSelector) {
     });
 }
 
-function unescapeHtmlLite(value) {
-    return String(value).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/<br>/g, '\n');
-}
-
-function renderMathHtml(html) {
-    if (typeof katex === 'undefined') return html;
-    const replace = (input, pattern, displayMode) => input.replace(pattern, (full, expr) => {
-        try {
-            return katex.renderToString(unescapeHtmlLite(expr), { displayMode, throwOnError: false });
-        } catch (_err) {
-            return full;
-        }
-    });
-    let out = replace(html, /\$\$([\s\S]+?)\$\$/g, true);
-    out = replace(out, /\\\[([\s\S]+?)\\\]/g, true);
-    out = replace(out, /\\\(([\s\S]+?)\\\)/g, false);
-    return out;
-}
-
 function processTextForDisplay(text, keywordsToHighlight = []) {
-    if (text === null || typeof text === 'undefined') return '';
-    let escapedText = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-    let html = escapedText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\*(.*?)\*/g, '<em>$1</em>');
-    if (keywordsToHighlight && keywordsToHighlight.length > 0) {
-        keywordsToHighlight.forEach(keyword => {
-            if (keyword && keyword.trim() !== "") {
-                const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const regex = new RegExp(`(${escapedKeyword})`, 'gi');
-                html = html.replace(regex, (match) => `<span class="highlighted-keyword">${match}</span>`);
-            }
-        });
-    }
-    return renderMathHtml(html.replace(/\n/g, '<br>'));
+    return window.StudyMath.format(text, keywordsToHighlight);
 }
 
 function updateNav(isLoggedIn, userEmail = '', userPlan = '', isAdmin = false) {

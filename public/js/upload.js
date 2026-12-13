@@ -6,6 +6,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const summaryOptionsGroup = document.getElementById('summaryOptionsGroup');
     const quizOptionsGroup = document.getElementById('quizOptionsGroup');
     const pasteNotesInput = document.getElementById('pasteNotesInput');
+    const pdfVisualOptions = document.getElementById('pdfVisualOptions');
+    const pdfVisualPages = document.getElementById('pdfVisualPages');
 
     if (!dropZone || !fileInput || !processButton || !filePreviewContainer || !summaryOptionsGroup || !quizOptionsGroup) {
         return;
@@ -107,6 +109,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderFilePreviews() {
+        const singlePdf = filesToProcess.length === 1 && getFileType(filesToProcess[0]) === 'application/pdf';
+        pdfVisualOptions?.classList.toggle('hidden', !singlePdf);
+        if (pdfVisualPages && !singlePdf) pdfVisualPages.value = '';
         filePreviewContainer.innerHTML = '';
         if (filesToProcess.length === 0) {
             filePreviewContainer.classList.add('hidden');
@@ -214,7 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return canvas;
     }
 
-    async function extractTextFromFile(file) {
+    async function extractTextFromFile(file, visualPages = []) {
         const type = getFileType(file);
         if (typeof window.showProcessingStatus === 'function') {
             window.showProcessingStatus('processingStatus', `Extracting text from ${file.name}...`, true);
@@ -261,6 +266,7 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const pdf = await bounded(loadingTask.promise);
                 if(pdf.numPages>100)throw new Error('This PDF exceeds 100 pages. Split it into smaller uploads.');
+                if (visualPages.some((page) => page > pdf.numPages)) throw new Error('The PDF has only ' + pdf.numPages + ' pages.');
                 let fullText = '';
                 for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
                     checkExtraction();
@@ -271,6 +277,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     const textContent = await bounded(page.getTextContent());
                     const pageText = textContent.items.map((item) => item.str).join(' ').trim();
                     fullText += `[Source: ${file.name.replace(/[\]\n]/g,' ')} | Page: ${pageNumber}]\n${pageText}\n`;
+                    if (visualPages.includes(pageNumber)) {
+                        const canvas = await renderPdfPageToCanvas(page);
+                        pendingVisionFromPdf.push({ ...await canvasToVisionImage(canvas), page: pageNumber });
+                    }
                     if(fullText.length>120000)throw new Error('This PDF exceeds the text limit. Split it into smaller uploads.');
                 }
 
@@ -285,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                         const page = await bounded(pdf.getPage(pageNumber));
                         const canvas = await renderPdfPageToCanvas(page);
-                        if (pendingVisionFromPdf.length < MAX_VISION_IMAGES) {
+                        if (!visualPages.length && pendingVisionFromPdf.length < MAX_VISION_IMAGES) {
                             try { pendingVisionFromPdf.push(await canvasToVisionImage(canvas)); } catch (_err) { /* OCR still runs */ }
                         }
                         ocrText += `[Source: ${file.name.replace(/[\]\n]/g,' ')} | Page: ${pageNumber}]\n${await ocrSource(canvas, (status) => {
@@ -361,10 +371,16 @@ document.addEventListener('DOMContentLoaded', () => {
         pendingVisionFromPdf = [];
 
         try {
+            const requestedPages = pdfVisualOptions && !pdfVisualOptions.classList.contains('hidden')
+                ? pdfVisualPages.value.trim() : '';
+            if (requestedPages && !/^[1-9]\d{0,2}(\s*,\s*[1-9]\d{0,2}){0,2}$/.test(requestedPages)) {
+                throw new Error('Enter up to three positive PDF page numbers separated by commas.');
+            }
+            const visualPages = requestedPages ? [...new Set(requestedPages.split(',').map(Number))] : [];
             for (let index = 0; index < filesToProcess.length; index += 1) {
                 const file = filesToProcess[index];
                 setProgress(12 + Math.round((index / Math.max(filesToProcess.length, 1)) * 40), `Reading ${file.name}...`);
-                const text = await extractTextFromFile(file);
+                const text = await extractTextFromFile(file, visualPages);
                 combinedText += `[Source: ${file.name.replace(/[\]\n]/g,' ')}]\n${text}\n\n`;
                 if(combinedText.length>120000)throw new Error('These files exceed the text limit. Split them into smaller uploads.');
                 const type = getFileType(file);
@@ -389,7 +405,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             window.currentExtractedTextForQuiz = combinedText.trim();
             if (combinedText.length > 120000) throw new Error('These notes exceed the upload limit. Split them into smaller uploads for complete coverage.');
-            const neededVisionImages = readableText.length < 250 ? visionImages : [];
+            const neededVisionImages = visualPages.length || readableText.length < 250 ? visionImages : [];
             setProgress(62, neededVisionImages.length ? 'Sending worksheet image(s) to Gemma 4 vision, then generating materials...' : 'Generating study materials...');
             if (typeof window.showProcessingStatus === 'function') {
                 window.showProcessingStatus('processingStatus', neededVisionImages.length

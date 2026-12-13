@@ -1,0 +1,301 @@
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const { contrast } = require('./contrast');
+const diagnostic = require('../../backend/models/regentsDiagnostic');
+
+for (const theme of ['light', 'dark']) {
+  for (const width of [1440, 390]) {
+    test('Average rate shows every substitution in ' + theme + ' at ' + width, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
+      await page.route('**/*', (route) => {
+        if (new URL(route.request().url()).hostname !== '127.0.0.1') return route.abort();
+        return route.continue();
+      });
+      await page.goto('/regents?course=algebra-ii&lesson=algebra-ii-functions');
+      const nav = page.getByRole('navigation', { name: 'Worked examples' });
+      await nav.getByRole('button', { name: 'Average rate of change for a square-root function' }).click();
+      const example = page.locator('[data-lesson-block="example"]');
+      await expect(example.getByRole('heading', { level: 3 })).toBeFocused();
+      await expect(example.getByRole('listitem')).toHaveCount(4);
+      await expect(example.locator('.regents-example-equation annotation')).toHaveText([
+        'f(0)=\\sqrt{0+9}', 'f(0)=\\sqrt{9}=3', 'f(7)=\\sqrt{7+9}', 'f(7)=\\sqrt{16}=4',
+        '\\Delta y=f(7)-f(0)=4-3=1', '\\Delta x=7-0=7', '\\frac{\\Delta y}{\\Delta x}=\\frac{4-3}{7-0}', '=\\frac{1}{7}',
+      ]);
+      await expect(example.getByRole('row', { name: 'Start 0 3' })).toBeVisible();
+      await expect(example.getByRole('row', { name: 'End 7 4' })).toBeVisible();
+      await expect(example.getByRole('img', { name: /dashed line connects/ })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const ratio = await contrast(page, '.regents-example-step p.regents-muted');
+      expect(ratio.ratio).toBeGreaterThanOrEqual(ratio.minimum);
+      fs.mkdirSync('.local/artifacts', { recursive: true });
+      await page.screenshot({ path: '.local/artifacts/regents-average-rate-' + theme + '-' + width + '.png', animations: 'disabled' });
+      await nav.getByRole('button', { name: 'Self-checks', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Self-checks' })).toBeFocused();
+    });
+  }
+}
+
+for (const [theme, width, height] of [['light', 1440, 1000], ['dark', 390, 844]]) {
+  test('Lesson AI keeps the lesson and unsent work in place in ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
+    let sent = 0;
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== '127.0.0.1') return route.abort();
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { user: { email: 'learner@example.test' } } });
+      if (['/api/regents/assigned', '/api/regents/progress'].includes(url.pathname)) return route.fulfill({ json: [] });
+      if (url.pathname.endsWith('/chat')) {
+        sent++;
+        const data = route.request().postDataJSON();
+        expect(data.blockId).toBe('example');
+        if (width > 980) expect(data.excerpt).toMatch(/fourth|frac|sqrt|16/);
+        return route.fulfill({ json: { reply: 'Try evaluating \\(a^{1/2}\\) first.' } });
+      }
+      return route.continue();
+    });
+    await page.goto('/regents');
+    await expect(page.getByRole('button', { name: 'Lessons', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#regentsPublic a').first().click();
+    await expect(page.getByRole('heading', { name: 'Self-checks' })).toBeVisible();
+    await expect(page.locator('.regents-lesson-block .katex').first()).toBeVisible();
+    const math = page.locator('math-field[aria-labelledby="lesson-check-0-label"]');
+    await math.evaluate((element) => {
+      element.value = '\\frac{1}{27}';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const exampleTitle = 'Read all three parts of a rational exponent';
+    let ask = page.getByRole('button', { name: 'Ask about this: ' + exampleTitle });
+    if (width > 980) {
+      await page.locator('[data-lesson-block="example"] .regents-example-prompt').evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      ask = page.getByRole('button', { name: 'Ask about selection' });
+    }
+    await ask.scrollIntoViewIfNeeded();
+    const scroll = await page.evaluate(() => window.scrollY);
+    await ask.click();
+    const chat = page.getByRole('dialog', { name: 'AI study help' });
+    await expect(chat).toBeVisible();
+    expect(await chat.evaluate((dialog) => dialog.matches(':modal'))).toBe(width === 390);
+    if (width > 980) await expect(chat.locator('.regents-chat-context .katex').first()).toBeVisible();
+    else await expect(chat.getByText(exampleTitle, { exact: true })).toBeVisible();
+    expect(sent).toBe(0);
+    await chat.getByRole('textbox', { name: 'Your message' }).fill('How does the root work?');
+    await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(chat.locator('[data-role="tutor"] .katex')).toBeVisible();
+    expect(sent).toBe(1);
+    const messageContrast = await contrast(page, '.regents-chat-message[data-role="tutor"]');
+    expect(messageContrast.ratio).toBeGreaterThanOrEqual(messageContrast.minimum);
+    fs.mkdirSync('.local/artifacts', { recursive: true });
+    await page.screenshot({ path: '.local/artifacts/regents-lesson-chat-' + theme + '.png', animations: 'disabled' });
+    await chat.getByRole('button', { name: 'Return to study' }).click();
+    await expect(chat).toHaveCount(0);
+    await expect(ask).toBeFocused();
+    if (width === 390) expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+    expect(await math.evaluate((element) => element.value)).toContain('27');
+    await page.getByRole('button', { name: 'Check answer' }).first().click();
+    await expect(page.getByText('1 of 2 checks complete')).toBeVisible();
+    await page.getByRole('button', { name: 'Try the matching quiz' }).click();
+    await expect(page.getByText('Question 1 of 6')).toBeVisible();
+  });
+}
+
+for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
+  test('Algebra II course and trig graph at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== '127.0.0.1') return route.abort();
+      if (url.pathname === '/api/auth/me') return route.fulfill({ json: { user: null } });
+      return route.continue();
+    });
+    await page.goto('/regents');
+    await expect(page.getByRole('button', { name: 'Algebra II', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#regentsPublic article')).toHaveCount(3);
+    await expect(page.locator('.regents-lesson-number')).toHaveText(['1', '2', '3']);
+    await expect(page.getByRole('link', { name: 'Released Algebra II exams' })).toBeVisible();
+    await page.getByRole('button', { name: 'Algebra I', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Open Equations and inequalities' })).toBeVisible();
+    await page.getByRole('button', { name: 'Algebra II', exact: true }).click();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow).toBe(false);
+    fs.mkdirSync('.local/artifacts', { recursive: true });
+    await page.screenshot({ path: '.local/artifacts/algebra-ii-library-' + theme + '.png', animations: 'disabled' });
+    await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+    await page.getByRole('button', { name: 'Next: Expressions and models' }).click();
+    await expect(page.locator('.regents-lesson-number')).toHaveText(['4', '5', '6', '7']);
+    await page.getByRole('button', { name: 'Trigonometry', exact: true }).click();
+    await expect(page.locator('.regents-lesson-number')).toHaveText(['8', '9']);
+    await page.getByRole('link', { name: 'Open Trigonometric graphs and periodic models' }).click();
+    const graph = page.locator('.regents-grid');
+    await expect(graph).toBeVisible();
+    await expect(page.locator('.regents-prompt .katex')).toBeVisible();
+    await expect.poll(() => graph.evaluate((canvas) => {
+      // y=1 at x=0, near the middle of the 2x canvas.
+      const [r, g, b] = canvas.getContext('2d').getImageData(400, 365, 1, 1).data;
+      return b > r && b > g + 20;
+    })).toBe(true);
+    await page.screenshot({ path: '.local/artifacts/algebra-ii-trig-' + theme + '.png', animations: 'disabled' });
+    await page.getByRole('button', { name: 'Back to practice' }).click();
+    await expect(page.getByRole('button', { name: 'Algebra II', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Trigonometry', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Mixed diagnostic', exact: true }).click();
+    await expect(page.locator('#regentsPublic article')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Open Algebra II Regents diagnostic' })).toBeVisible();
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    test('Regents diagnostic supports equation entry and graph plotting in ' + theme + ' at ' + viewport.width, async ({ page }) => {
+      const failed = [];
+      page.on('pageerror', (error) => failed.push(error.message));
+      await page.setViewportSize(viewport);
+      await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname !== '127.0.0.1') return route.abort();
+        if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/regents/')) {
+          return route.fulfill({ json: { user: null } });
+        }
+        return route.continue();
+      });
+      await page.goto('/regents?course=algebra-i&view=quizzes&stage=diagnostic');
+      await page.getByRole('link', { name: 'Open Algebra I Regents diagnostic' }).click();
+      await expect(page.locator('.regents-prompt .katex')).toBeVisible();
+      await page.getByRole('radio', { name: /D/ }).check();
+      await page.getByRole('button', { name: 'Next question' }).click();
+      const math = page.locator('math-field[aria-labelledby="regents-answer-label"]');
+      await expect(math).toBeVisible();
+      await page.getByRole('button', { name: 'Math keyboard' }).click();
+      await expect.poll(() => page.evaluate(() => window.mathVirtualKeyboard.visible)).toBe(true);
+      await page.getByRole('button', { name: 'Math keyboard' }).click();
+      await math.evaluate((element) => {
+        element.value = 'x\\le -4';
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.getByLabel('Show your work').fill('Subtract 7 and divide by -2.');
+      await page.getByText('Add a formatted equation').click();
+      await page.locator('math-field[aria-labelledby="regents-work-equation-label"]').evaluate((element) => {
+        element.value = '-2x\\ge 8';
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.getByRole('button', { name: 'Insert into work' }).click();
+      await expect(page.locator('.regents-work .katex')).toBeVisible();
+      const promptContrast = await contrast(page, '.regents-prompt');
+      expect(promptContrast.ratio).toBeGreaterThanOrEqual(promptContrast.minimum);
+      fs.mkdirSync('.local/artifacts', { recursive: true });
+      await page.screenshot({ path: '.local/artifacts/regents-equation-' + theme + '-' + viewport.width + '.png', animations: 'disabled' });
+      await page.getByRole('button', { name: 'Next question' }).click();
+      await page.getByLabel('x', { exact: true }).fill('2');
+      await page.getByLabel('y', { exact: true }).fill('3');
+      await page.getByLabel('Show your work').fill('Set x + 1 equal to -2x + 7.');
+      await expect(page.getByText('Plotted (2, 3).')).toBeVisible();
+      await page.getByRole('button', { name: 'Next question' }).click();
+      const canvas = page.locator('.regents-grid');
+      const bounds = await canvas.boundingBox();
+      await canvas.click({ position: { x: bounds.width / 2, y: bounds.height * (200 - 3 * 17.5) / 400 } });
+      await canvas.click({ position: { x: bounds.width * (200 + 2 * 17.5) / 400, y: bounds.height * (200 - 2 * 17.5) / 400 } });
+      await expect(page.getByText('Plotted (0, 3) and (2, 2).')).toBeVisible();
+      await page.screenshot({ path: '.local/artifacts/regents-graph-' + theme + '-' + viewport.width + '.png', animations: 'disabled' });
+      const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      expect(horizontalOverflow).toBe(false);
+      await page.getByRole('button', { name: 'Next question' }).click();
+      await expect(page.getByText('Factoring quadratics')).toBeVisible();
+      for (let index = 4; index < diagnostic.questions.length - 1; index++) {
+        await page.getByRole('button', { name: 'Next question' }).click();
+      }
+      page.once('dialog', (dialog) => dialog.accept());
+      await page.getByRole('button', { name: 'Submit quiz' }).click();
+      await expect(page.getByRole('heading', { name: /diagnostic results/ })).toBeVisible();
+      await expect(page.locator('.regents-score')).toHaveText('4 / 10 scored points');
+      if (theme === 'light' && viewport.width === 1440) {
+        await page.getByRole('button', { name: 'Try another version' }).click();
+        const alternate = page.locator('.regents-prompt');
+        await expect(alternate).toContainText('Solve');
+        const versionText = await alternate.textContent();
+        expect(versionText).toContain('4(x');
+        await page.reload();
+        await expect(alternate).toHaveText(versionText);
+      }
+      expect(failed).toEqual([]);
+    });
+  }
+}
+
+test('Tutor edits, previews, generates a draft and assigns it using fixture responses', async ({ page }) => {
+  const drafts = [];
+  const assignments = [];
+  let unlocked = false;
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== '127.0.0.1') return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    const method = route.request().method();
+    const path = url.pathname;
+    let body;
+    if (path === '/api/auth/me') body = { user: { email: 'tutor@local.test', isAdmin: true } };
+    else if (path === '/api/admin/status') body = { unlocked, twoFactor: { channel: 'dev' } };
+    else if (path === '/api/admin/unlock/start') body = { channel: 'dev' };
+    else if (path === '/api/admin/unlock/confirm') {
+      expect(route.request().postDataJSON()).toEqual({ code: '123456' });
+      unlocked = true;
+      body = { unlocked };
+    }
+    else if (['/api/regents/public', '/api/regents/assigned', '/api/regents/lessons', '/api/regents/progress'].includes(path)) body = [];
+    else if (path === '/api/regents/tutor/generate') body = { question: diagnostic.questions[1] };
+    else if (path === '/api/regents/tutor/quizzes') {
+      if (method === 'POST') {
+        const data = route.request().postDataJSON();
+        expect(data.questions).toHaveLength(1);
+        expect(data.questions[0].answer).toBe('x\\le -4');
+        body = { ...data, id: 'draft', questionCount: data.questions.length };
+        drafts.push(body);
+      } else body = { quizzes: drafts, presets: [{ id: diagnostic.id, title: diagnostic.title }] };
+    } else if (path === '/api/regents/tutor/assignments') {
+      if (method === 'POST') {
+        expect(route.request().postDataJSON()).toEqual({ quizId: 'draft', email: 'student@local.test' });
+        body = { id: 'assigned', title: drafts[0].title, studentEmail: 'student@local.test' };
+        assignments.push(body);
+      } else body = assignments;
+    } else return route.fulfill({ status: 404, json: { message: 'Unknown fixture request.' } });
+    return route.fulfill({ json: body });
+  });
+  await page.goto('/regents?course=algebra-i');
+  await page.getByRole('button', { name: 'Open tutor tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Send verification code' }).click();
+  await page.getByLabel('Verification code').fill('123456');
+  await page.getByRole('button', { name: 'Unlock tutor tools' }).click();
+  await page.getByRole('button', { name: 'New quiz' }).click();
+  await page.getByLabel('Quiz title').fill('Linear inequalities');
+  await page.getByRole('button', { name: 'Remove question' }).click();
+  await page.getByText('Draft a question with AI').click();
+  await page.getByLabel('Skill or topic').fill('Reverse inequalities');
+  await page.getByRole('button', { name: 'Generate question draft' }).click();
+  await expect(page.getByLabel('Skill', { exact: true })).toHaveValue('Linear inequalities');
+  await page.getByRole('button', { name: 'Preview question' }).click();
+  await expect(page.locator('.regents-editor-question .katex').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByText('Draft saved.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Quiz', exact: true }).selectOption('draft');
+  await page.getByLabel('Student email').fill('student@local.test');
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
+  await expect(page.getByText(/student@local.test · Awaiting submission/)).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.screenshot({ path: '.local/artifacts/regents-tutor-assignment.png', animations: 'disabled', fullPage: true });
+  unlocked = false;
+  await page.route('**/api/regents/tutor/quizzes/draft', (route) => route.fulfill({
+    status: 401, json: { code: 'ADMIN_STEP_UP_REQUIRED', message: 'Admin verification expired.' },
+  }));
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Send verification code' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New quiz' })).toBeHidden();
+  await page.getByRole('button', { name: 'Back to practice' }).click();
+  await expect(page.getByRole('button', { name: 'Open tutor tools' })).toBeFocused();
+});

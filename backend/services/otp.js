@@ -2,6 +2,7 @@ const { sendSms, sendEmail, smsConfigured, emailConfigured } = require('./notify
 const { hashCode, safeEqual, generateCode } = require('../utils/otpCrypto');
 const { writeTransaction } = require('../utils/transaction');
 const { maskPhone } = require('../utils/adminRules');
+const { securityDB } = require('./localState');
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -33,7 +34,7 @@ async function issue({ user, purpose, destination, channel, ip }) {
     if (age < RESEND_MS) throw fail('Wait ' + Math.ceil((RESEND_MS - age) / 1000) + ' seconds before requesting another code.', 429);
     await tx.execute({ sql: 'UPDATE AdminOtps SET consumed_at = ? WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL', args: [new Date().toISOString(), user.id, purpose] });
     await tx.execute({ sql: 'INSERT INTO AdminOtps (user_id, code_hash, purpose, destination, channel, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [user.id, hashCode(code, user.id, purpose), purpose, destination, channel, expiresAt, ip || null, new Date().toISOString()] });
-  });
+  }, await securityDB());
   const message = 'Smart Study admin code: ' + code + '. Expires in 5 minutes. If you did not request this, ignore it and change your password.';
   if (channel === 'sms') await sendSms(destination, message);
   else if (channel === 'email') await sendEmail({ to: destination, subject: 'Smart Study admin verification code', text: message });
@@ -60,7 +61,7 @@ async function verify({ user, purpose, code, destination }) {
     const used = await tx.execute({ sql: 'UPDATE AdminOtps SET consumed_at = ?, attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL AND attempts < ?', args: [new Date().toISOString(), row.id, MAX_ATTEMPTS] });
     if (!used.rowsAffected) return { error: fail('That code has already been used.') };
     return { destination: row.destination };
-  });
+  }, await securityDB());
   if (result.error) throw result.error;
   return result;
 }
