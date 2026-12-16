@@ -1,16 +1,7 @@
-const algebraOne = require('./regentsDiagnostic');
+const algebraOne = require('./regentsAlgebraOne');
 const algebraTwo = require('./regentsAlgebraTwo');
 
-const algebraOneTopics = [
-  ['algebra-i-equations', 'Equations and inequalities', 'Linear equations, inequalities, and exact fractions.', [0, 1, 9]],
-  ['algebra-i-functions', 'Systems and functions', 'Lines, intersections, and exponential growth.', [2, 3, 6, 8]],
-  ['algebra-i-quadratics', 'Quadratics and data', 'Factoring, vertices, and measures of center.', [4, 5, 7]],
-];
-
 const stages = {
-  'algebra-i': [
-    ['Foundations', algebraOneTopics.map(([id]) => id)],
-  ],
   'algebra-ii': [
     ['Foundations', ['exponents-complex', 'functions', 'quadratics-systems']],
     ['Expressions and models', ['polynomials', 'rational-radical', 'exponential-logarithmic', 'sequences-series']],
@@ -32,12 +23,7 @@ function orderedQuizzes(course, quizzes, first) {
   ];
 }
 
-const algebraOneSets = algebraOneTopics.map(([id, title, description, indexes]) => ({
-  id, title, description, published: true, revision: algebraOne.revision,
-  questions: indexes.map((index) => algebraOne.questions[index]),
-}));
-
 module.exports = [
-  ...orderedQuizzes('algebra-i', algebraOneSets, algebraOne),
+  ...algebraOne.quizzes,
   ...orderedQuizzes('algebra-ii', algebraTwo.slice(1), algebraTwo[0]),
 ];

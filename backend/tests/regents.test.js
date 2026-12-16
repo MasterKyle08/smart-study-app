@@ -6,7 +6,7 @@ Object.assign(process.env, {
   NODE_ENV: 'production', LOCAL_DEVELOPMENT: '0', LOCAL_FREE_ONLY: '0',
   TURSO_DATABASE_URL: 'file::memory:?cache=shared', TURSO_AUTH_TOKEN: '',
   JWT_SECRET: 'isolated-regents-fixture', PREMIUM_USER_EMAILS: '',
-  GOOGLE_API_KEY: '', GOOGLE_FREE_API_KEY: '', GOOGLE_PREMIUM_API_KEY: '',
+  GOOGLE_API_KEY: '', GOOGLE_FREE_API_KEY: '', GOOGLE_PREMIUM_API_KEY: '', RATE_LIMIT_MAX_REQUESTS: '1000',
 });
 const anchor = require('@libsql/client').createClient({ url: process.env.TURSO_DATABASE_URL });
 const { db, init, close } = require('../models/db');
@@ -61,7 +61,7 @@ async function request(path, { cookie, method = 'GET', data } = {}) {
 test('Lessons cover the full catalog and save only signed-in correct checks', async () => {
   const library = await request('/regents/lessons');
   assert.equal(library.data.filter(({ course }) => course === 'algebra-ii').length, 12);
-  assert.equal(library.data.filter(({ course }) => course === 'algebra-i').length, 3);
+  assert.equal(library.data.filter(({ course }) => course === 'algebra-i').length, 14);
   const path = '/regents/lessons/algebra-ii-exponents-complex';
   const lesson = await request(path);
   assert.equal(lesson.data.checks.length, 2);
@@ -80,6 +80,76 @@ test('Lessons cover the full catalog and save only signed-in correct checks', as
     method: 'POST', data: { question: { questionType: 'numeric', correctAnswer: '2' }, userAnswer: '2' },
   });
   assert.equal(objective.data.correctness, 'correct');
+});
+
+test('Released exam scoring preserves booklet order and links all 105 questions to lessons and quizzes', async () => {
+  const { data: exams } = await request('/regents/exams');
+  assert.deepEqual(exams.map(({ id }) => id), ['august-2026', 'june-2026', 'june-2025']);
+  const keys = ['311243242244134231114434', '123233212432244143244133', '324341142321343111214143'];
+  const { data: lessons } = await request('/regents/lessons');
+  const { data: quizzes } = await request('/regents/public');
+  for (const [index, { id }] of exams.entries()) {
+    const path = '/regents/exams/' + id;
+    const { data: exam } = await request(path);
+    assert.equal(exam.questions.length, 35);
+    assert.equal(exam.key, undefined);
+    assert.equal(exam.materials, undefined);
+    assert.deepEqual(exam.questions.map(({ number }) => number), Array.from({ length: 35 }, (_, index) => index + 1));
+    assert.ok(exam.questions.every(({ page }) => page >= 2 && page <= exam.pages));
+    assert.equal(exam.questions.reduce((sum, { credits }) => sum + credits, 0), 82);
+    const answers = [...keys[index]].map(Number);
+    answers[0] = null;
+    const grading = { method: 'POST', data: { answers } };
+    const { status, data: score } = await request(path + '/score', grading);
+    assert.equal(status, 200);
+    assert.equal(score.earned, 46);
+    assert.equal(score.written, 34);
+    assert.ok(score.items.every(({ lessonId }) => lessons.some(({ id }) => id === lessonId) && quizzes.some(({ id }) => id === lessonId)));
+    assert.match(score.materials.ratingGuide, /-rg\.pdf$/);
+    assert.equal((await request(path + '/score', { ...grading, data: { answers: [1, 5] } })).status, 400);
+  }
+});
+
+test('Algebra I sets cover the Next Generation blueprint and grade both versions', async () => {
+  const { quizzes } = require('../models/regentsAlgebraOne');
+  const alternate = require('../models/regentsAlternates');
+  const { results, normalizeResponses } = require('../utils/regentsContent');
+  const topics = quizzes.filter(({ stage }) => stage);
+  const standards = new Set(topics.flatMap(({ questions }) => questions.map(({ standard }) => standard).filter(Boolean)));
+  assert.deepEqual(standards, new Set([
+    'N-RN.3a N-RN.3b N-Q.1 N-Q.3',
+    'A-SSE.1a A-SSE.1b A-SSE.2 A-SSE.3c A-APR.1 A-APR.3 A-CED.1 A-CED.2 A-CED.3 A-CED.4',
+    'A-REI.1a A-REI.3 A-REI.4a A-REI.4b A-REI.6a A-REI.7a A-REI.10 A-REI.11 A-REI.12',
+    'F-IF.1 F-IF.2 F-IF.3 F-IF.4 F-IF.5 F-IF.6 F-IF.7a F-IF.7b F-IF.8a F-IF.9',
+    'F-BF.1a F-BF.3a F-LE.1a F-LE.1b F-LE.1c F-LE.2 F-LE.3 F-LE.5',
+    'S-ID.1 S-ID.2 S-ID.3 S-ID.5 S-ID.6a S-ID.7 S-ID.8 S-ID.9',
+  ].join(' ').split(' ')));
+  const mixed = quizzes.find(({ id }) => id === 'algebra-i-mixed-review');
+  const credits = mixed.questions.reduce((sum, question) => sum + question.points, 0);
+  for (const [category, min, max] of [['N', 4, 10], ['A', 48, 61], ['F', 24, 32], ['S', 7, 15]]) {
+    const points = mixed.questions.filter(({ standard }) => standard.startsWith(category + '-'))
+      .reduce((sum, question) => sum + question.points, 0);
+    assert.ok(points / credits * 100 >= min && points / credits * 100 <= max, category);
+  }
+  for (const quiz of quizzes) {
+    const variants = quiz.questions.map((question) => alternate.get(question));
+    assert.ok(variants.every(Boolean), quiz.id);
+    for (const questions of [quiz.questions, variants]) {
+      normalizeQuestions(questions);
+      const responses = normalizeResponses(questions, questions.map(({ answer }) => ({ answer })));
+      assert.ok(results(questions, responses).every(({ earned, autoAvailable }) => earned === autoAvailable), quiz.id);
+    }
+  }
+  const { data: catalog } = await request('/regents/public');
+  assert.equal(catalog.filter(({ course, diagnostic }) => course === 'algebra-i' && diagnostic).length, 2);
+  const path = '/regents/public/algebra-i-numbers/attempts';
+  const first = await request(path, { method: 'POST', data: {} });
+  const next = (previousId) => request(path, { method: 'POST', cookie: first.cookie, data: { previousId } });
+  const second = await next(first.data.attemptId);
+  const third = await next(second.data.attemptId);
+  const choices = ({ data }) => data.questions.find(({ skill }) => skill === 'Predict whether a result is irrational').options.slice().sort();
+  assert.notDeepEqual(choices(first), choices(second));
+  assert.deepEqual(choices(first), choices(third));
 });
 
 test('Every lesson has full worked examples with renderable math', async () => {

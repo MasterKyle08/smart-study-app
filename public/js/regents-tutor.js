@@ -135,7 +135,8 @@
     const template = select('variation', [['', 'Fixed question'], ...Object.entries(templates)], data.variation);
     const templateLabel = field('Number variation', template);
     const graphKind = select('graphKind', [['none', 'None'], ...graphTypes], data.graph?.kind);
-    const coefficients = textField('coefficients', data.graph?.coefficients.join(', '));
+    const coefficients = textField('coefficients', data.graph?.points?.map((point) => point.join(', ')).join('; ') ||
+      data.graph?.coefficients?.join(', '), { maxLength: 600 });
     coefficients.placeholder = 'Example: 1, -4, 1';
     const graphLabel = field('Coefficients in descending degree order', coefficients);
     const graphFields = node('div', 'regents-form');
@@ -151,7 +152,8 @@
       const source = read();
       const draft = source.variation ? await api('/tutor/variation-preview', 'POST', source) : source;
       preview.replaceChildren(rich('p', draft.prompt));
-      if (draft.graph && draft.graph.coefficients.every(Number.isFinite)) preview.append(showGraph({ graph: draft.graph }).canvas);
+      const values = draft.graph?.points?.flat() || draft.graph?.coefficients;
+      if (values?.length && values.every(Number.isFinite)) preview.append(showGraph({ graph: draft.graph }).canvas);
       for (const [i, option] of (draft.options || []).entries()) {
         preview.append(rich('p', (draft.answer === i ? 'Correct choice — ' : '') + option));
       }
@@ -207,6 +209,7 @@
     function updateGraphFields() {
       graphLabel.hidden = graphKind.value === 'none';
       graphLabel.firstElementChild.textContent = graphTypes.find(([kind]) => kind === graphKind.value)?.[2] || 'Coefficients';
+      coefficients.placeholder = graphKind.value === 'scatter' ? 'Example: 1, 2; 3, 4; 5, 7' : 'Example: 1, -4, 1';
     }
     function updateTemplate() {
       const eligible = ['equation', 'choice'].includes(types.value);
@@ -221,15 +224,20 @@
       updateGraphFields();
     }
     function read() {
+      const parseNumbers = (source) => source.split(',').map((value) => value.trim() ? Number(value) : NaN);
+      let graph = null;
+      if (!graphFields.hidden && graphKind.value !== 'none') {
+        graph = graphKind.value === 'scatter'
+          ? { kind: 'scatter', points: coefficients.value.split(';').map(parseNumbers) }
+          : { kind: graphKind.value, coefficients: parseNumbers(coefficients.value) };
+      }
       return {
         type: types.value, skill: skill.value, prompt: prompt.value, explanation: explanation.value,
         points: Number(points.value), workPoints: types.value === 'choice' ? 0 : Number(work.value),
         rubric: types.value === 'choice' ? '' : rubric.value, ...(template.value ? {} : readAnswer()),
         variation: template.value || undefined,
         standard: data.standard,
-        graph: !graphFields.hidden && graphKind.value !== 'none'
-          ? { kind: graphKind.value, coefficients: coefficients.value.split(',').map((value) => value.trim() ? Number(value) : NaN) }
-          : null,
+        graph,
       };
     }
     types.addEventListener('change', () => { chooseType(); updateTemplate(); });

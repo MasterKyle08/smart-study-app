@@ -1,5 +1,6 @@
 const quizzes = require('./regentsCatalog');
 const workedExamples = require('./regentsWorkedExamples');
+const algebraOne = require('./regentsAlgebraOneLessons')(workedExamples.example);
 const { normalizeQuestions } = require('../utils/regentsContent');
 
 // The checks use the same validated question format as Regents quizzes.
@@ -119,13 +120,14 @@ const checkIds = {
   'algebra-ii-inference': ['causal-design', 'simulation-bound'],
 };
 module.exports = quizzes.filter((quiz) => quiz.stage).map((quiz, index) => {
-  const [goal, teaching, ...checks] = content[quiz.id];
+  const additions = algebraOne[quiz.id];
+  const [goal, teaching, ...checks] = additions ? [additions.goal, additions.teaching, ...additions.checks] : content[quiz.id];
   const normalized = normalizeQuestions(checks.map((question) => ({ ...question, skill: quiz.title })));
-  const ids = checkIds[quiz.id];
+  const ids = additions ? checks.map(({ id }) => id) : checkIds[quiz.id];
   return {
     id: quiz.id, quizId: quiz.id, course: quiz.course, stage: quiz.stage, order: quiz.order,
     title: quiz.title, goal,
-    blocks: [{ id: 'concept', title: 'How it works', text: teaching }, ...workedExamples[quiz.id]],
+    blocks: [{ id: 'concept', title: 'How it works', text: teaching }, ...(additions?.examples || workedExamples[quiz.id])],
     checks: normalized.map((question, position) => {
       if (question.type === 'choice') {
         const options = question.options.slice();

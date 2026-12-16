@@ -1,30 +1,30 @@
 const tex = String.raw;
 
-function example(id, title, prompt, steps, table, graph) {
+function example(id, title, prompt, steps, table, graph, fractionBars) {
   return {
-    id, title, text: prompt, table, graph,
+    id, title, text: prompt, table, graph, fractionBars,
     steps: steps.map(([title, equations, note]) => ({ title, equations: [equations].flat().filter(Boolean), note })),
   };
 }
 
 module.exports = {
   'algebra-i-equations': [
-    example('linear-equation', 'Solve an equation with parentheses', tex`Solve \(4(x-2)=2x+6\).`, [
-      ['Distribute the 4', tex`4\cdot x-4\cdot2=2x+6`, 'The 4 multiplies both terms inside the parentheses.'],
-      ['Simplify and subtract the variable term', [tex`4x-8=2x+6`, tex`4x-8-2x=2x+6-2x`, tex`2x-8=6`]],
-      ['Undo subtraction', [tex`2x-8+8=6+8`, tex`2x=14`], 'Add 8 to both sides.'],
-      ['Divide by the coefficient', tex`\frac{2x}{2}=\frac{14}{2}\quad\Longrightarrow\quad x=7`],
-      ['Check both sides', [tex`4(7-2)=4(5)=20`, tex`2(7)+6=14+6=20`], 'Both original sides equal 20.'],
+    example('linear-equation', 'Solve an equation with parentheses', tex`Solve \(5(x-3)=3x+3\).`, [
+      ['Distribute the 5', tex`5\cdot x-5\cdot3=3x+3`, 'The 5 multiplies both terms inside the parentheses.'],
+      ['Simplify and subtract the variable term', [tex`5x-15=3x+3`, tex`5x-15-3x=3x+3-3x`, tex`2x-15=3`]],
+      ['Undo subtraction', [tex`2x-15+15=3+15`, tex`2x=18`], 'Add 15 to both sides.'],
+      ['Divide by the coefficient', tex`\frac{2x}{2}=\frac{18}{2}\quad\Longrightarrow\quad x=9`],
+      ['Check both sides', [tex`5(9-3)=5(6)=30`, tex`3(9)+3=27+3=30`], 'Both original sides equal 30.'],
     ]),
     example('example', 'Solve an inequality with a negative coefficient', tex`Solve \(-3x+4>13\).`, [
       ['Subtract 4 from both sides', [tex`-3x+4-4>13-4`, tex`-3x>9`]],
       ['Divide by −3 and reverse the inequality', [tex`\frac{-3x}{-3}<\frac{9}{-3}`, tex`x<-3`], 'Dividing by a negative reverses the order of two numbers.'],
       ['Test a number below the boundary', tex`-3(-4)+4=12+4=16>13`, 'The boundary itself gives 13, so it is excluded from this strict inequality.'],
     ]),
-    example('fraction', 'Subtract with a common denominator', tex`Find the exact value of \(\frac56-\frac14\).`, [
-      ['Find the common denominator', tex`6\cdot2=12,\qquad4\cdot3=12`],
-      ['Make equivalent fractions', [tex`\frac56=\frac{5\cdot2}{6\cdot2}=\frac{10}{12}`, tex`\frac14=\frac{1\cdot3}{4\cdot3}=\frac3{12}`], 'Multiplying the top and bottom by the same value preserves the fraction.'],
-      ['Subtract the numerators', tex`\frac{10}{12}-\frac3{12}=\frac{10-3}{12}=\frac7{12}`],
+    example('fraction', 'Clear fractions before solving an equation', tex`Solve \(\frac{x}{4}+\frac16=\frac23\).`, [
+      ['Choose a number all three denominators divide', [tex`6:\ 4\nmid6`, tex`12:\ 4\mid12,\ 6\mid12,\ 3\mid12`], 'Start at the largest denominator, 6. Check 6 and then 12. The first number divisible by 4, 6, and 3 is 12.'],
+      ['Multiply every term on both sides by 12', [tex`12\cdot\frac{x}{4}+12\cdot\frac16=12\cdot\frac23`, tex`3x+2=8`], 'Divide 12 by each denominator and multiply by its numerator.'],
+      ['Isolate x and check in the original equation', [tex`3x=6\quad\Rightarrow\quad x=2`, tex`\frac24+\frac16=\frac36+\frac16=\frac46=\frac23`]],
     ]),
   ],
   'algebra-i-functions': [
@@ -44,6 +44,20 @@ module.exports = {
       ['Apply the same factor each year', [tex`f(0)=80`, tex`f(1)=80(1.10)=88`, tex`f(2)=88(1.10)=96.8`], 'The second increase is 10% of 88 because the starting amount changed.'],
       ['Use an exponent to count the multiplications', tex`f(t)=80(1.10)^t`, 'The model predicts about 97 members after two years.'],
     ]),
+    example('elimination', 'Eliminate a variable by adding equations', tex`Solve \(x+2y=10\) and \(-x+y=2\).`, [
+      ['Add the left sides and add the right sides', tex`(x+2y)+(-x+y)=10+2`, 'The x terms cancel because their coefficients are opposites.'],
+      ['Solve the remaining equation', tex`3y=12\quad\Rightarrow\quad y=4`],
+      ['Substitute 4 and check both original equations', [tex`x+2(4)=10\ \Rightarrow\ x=2`, tex`2+2(4)=10,\quad -2+4=2`]],
+    ]),
+    example('shading', 'Test a point against two inequalities', tex`Which side of \(y=x-1\) belongs to \(y\ge x-1\)? Is \((0,0)\) also in \(y<4\)?`, [
+      ['Draw the boundaries', [tex`y=x-1\quad\text{solid}`, tex`y=4\quad\text{dashed}`], 'The first inequality includes equality. The second is strict.'],
+      ['Test the origin against both rules', [tex`0\ge0-1=-1`, tex`0<4`], 'Both are true. The solution region is above or on the slanted boundary and below the horizontal boundary.'],
+    ]),
+    example('price-system', 'Write and verify a system for two prices', 'Two sandwiches and one juice cost $19. One sandwich and two juices cost $17. Find each price.', [
+      ['Write one equation for each purchase', [tex`2s+j=19`, tex`s+2j=17`]],
+      ['Double the first equation and subtract the second', tex`(4s+2j)-(s+2j)=38-17\quad\Rightarrow\quad3s=21`],
+      ['Find both prices and verify each total', [tex`s=7,\quad j=19-2(7)=5`, tex`2(7)+5=19,\quad7+2(5)=17`], 'The first coordinate is the sandwich price. The second is the juice price.'],
+    ]),
   ],
   'algebra-i-quadratics': [
     example('example', 'Find factors and zeros', tex`Factor \(x^2-7x+12\) and find its zeros.`, [
@@ -57,6 +71,15 @@ module.exports = {
       ['Substitute to get the height', tex`y=(2-2)^2-5=0-5=-5`],
       ['Pair x and y', tex`\text{vertex}=(2,-5)`],
     ]),
+    example('projectile', 'Find the peak and landing time from standard form', tex`Graph the usable part of \(h(t)=-t^2+2t+8\), with \(t\ge0\). Find the peak and landing time.`, [
+      ['Use the leading coefficient and linear coefficient for the axis', tex`t=\frac{-b}{2a}=\frac{-2}{2(-1)}=1`],
+      ['Evaluate the maximum height on the axis', tex`h(1)=-1+2+8=9`],
+      ['Set height equal to zero to find the landing', [tex`-(t-4)(t+2)=0`, tex`t=4\quad\text{or}\quad t=-2`], 'Use t = 4 because negative time is outside the physical domain. Plot the start, peak, and landing to sketch the curve.'],
+    ], null, { kind: 'quadratic', coefficients: [-1, 2, 8], domain: [0, 4], points: [[0, 8], [1, 9], [4, 0]], caption: 'The graph starts at (0, 8), reaches (1, 9), and lands at (4, 0).' }),
+    example('increasing', 'Read increasing and decreasing intervals from the vertex', tex`Where is \(y=(x-1)^2-2\) increasing?`, [
+      ['Find the turning point', tex`x-1=0\Rightarrow x=1,\qquad y=-2`],
+      ['Read the right branch from left to right', tex`f(2)=-1,\quad f(3)=2,\quad f(4)=7`, 'The outputs increase to the right of x=1. The open increasing interval is (1, ∞).'],
+    ], null, { kind: 'quadratic', coefficients: [1, -2, -1], points: [[1,-2],[2,-1],[3,2],[4,7]], caption: 'The right-hand branch rises as x moves away from 1.' }),
     example('center', 'Compare the mean and median after an outlier', 'Replace 15 with 55 in the sorted list 3, 5, 7, 10, 15. What happens to the center?', [
       ['Find the middle position', tex`\frac{5+1}{2}=3`, 'The third value stays 7 in both lists, so the median stays 7.'],
       ['Compare the sums and divide by the count', [tex`\frac{3+5+7+10+15}{5}=\frac{40}{5}=8`, tex`\frac{3+5+7+10+55}{5}=\frac{80}{5}=16`], 'The 40-point increase in the sum raises the mean by 8.'],
@@ -292,3 +315,5 @@ module.exports = {
     ]),
   ],
 };
+
+module.exports.example = example;

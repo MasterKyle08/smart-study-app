@@ -10,9 +10,10 @@
   let identityVersion = 0;
   let opening = 0;
   const params = new URLSearchParams(location.search);
-  let course = params.get('course') === 'algebra-i' ? 'algebra-i' : 'algebra-ii';
+  let course = params.get('course') === 'algebra-ii' ? 'algebra-ii' : 'algebra-i';
   const quizLinkRequested = params.has('quiz') || params.get('stage') === 'diagnostic' || params.get('stage')?.startsWith('tutor-');
   let view = params.get('view') === 'quizzes' || quizLinkRequested ? 'quizzes' : 'lessons';
+  if (course === 'algebra-i' && (params.get('view') === 'exams' || params.has('exam'))) view = 'exams';
   const viewButtons = [...document.querySelectorAll('[data-library-view]')];
   const courseButtons = [...document.querySelectorAll('[data-course]')];
   const library = document.getElementById('regentsLibrary');
@@ -27,6 +28,7 @@
   if (params.has('stage')) selectedStages.set(stageKey(), params.get('stage'));
   let publicQuizzes = [];
   let publicLessons = [];
+  let releaseCatalog;
   let progress = [];
   let currentLesson;
   const lessonChats = new Map();
@@ -150,19 +152,42 @@
     document.getElementById('regentsPathDescription').textContent = view === 'lessons'
       ? 'Build the basics before moving on to more advanced topics.' : 'Build the basics, then try the mixed diagnostic.';
     const algebraTwo = course === 'algebra-ii';
+    for (const control of viewButtons) if (control.dataset.libraryView === 'exams') control.hidden = algebraTwo;
     const [standards, exams] = document.querySelectorAll('#regentsResources a');
     standards.href = 'https://www.nysed.gov/state-assessment/' + course;
     exams.href = 'https://www.nysedregents.org/' + (algebraTwo ? 'algebratwo' : 'algebraone') + '/';
     const name = algebraTwo ? 'Algebra II' : 'Algebra I';
     standards.textContent = 'NYSED ' + name + ' standards and reference sheet';
     exams.textContent = 'Released ' + name + ' exams';
+    if (view === 'exams') {
+      const heading = node('h2', '', 'Released Algebra I Regents exams');
+      const cards = node('div', 'regents-practice-grid');
+      stageNav.replaceChildren();
+      document.getElementById('regentsPathDescription').textContent = 'Allow up to three hours for a full practice exam.';
+      publicPanel.replaceChildren(heading, cards);
+      releaseCatalog ||= api('/exams').catch((error) => { releaseCatalog = null; throw error; });
+      releaseCatalog.then((items) => {
+        for (const item of items) {
+          const card = quizLink(item.title, 'exam=' + encodeURIComponent(item.id), '35 questions · official booklet');
+          card.querySelector('a').addEventListener('click', (event) => {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            openExam(item.id);
+          });
+          cards.append(card);
+        }
+      }).catch((error) => {
+        cards.append(node('p', 'regents-muted', error.message), button('Retry', showCourse));
+      });
+      return;
+    }
     const quizzes = (view === 'lessons' ? publicLessons : publicQuizzes).filter((quiz) => (quiz.course || 'algebra-i') === course);
-    const diagnostic = quizzes.find((quiz) => quiz.diagnostic);
+    const diagnostics = quizzes.filter((quiz) => quiz.diagnostic);
     const topics = quizzes.filter((quiz) => quiz.stage);
     const sections = [...new Set(topics.map((quiz) => quiz.stage))].map((stage) => ({
       id: stage, label: stage, quizzes: topics.filter((quiz) => quiz.stage === stage),
     }));
-    if (diagnostic) sections.push({ id: 'diagnostic', label: 'Mixed diagnostic', quizzes: [diagnostic] });
+    if (diagnostics.length) sections.push({ id: 'diagnostic', label: 'Mixed diagnostic', quizzes: diagnostics });
     const tutorQuizzes = quizzes.filter((quiz) => !quiz.stage && !quiz.diagnostic);
     for (let offset = 0; offset < tutorQuizzes.length; offset += 4) {
       const label = tutorQuizzes.length <= 4 ? 'Tutor quizzes' : 'Tutor quizzes ' + (offset / 4 + 1);
@@ -405,6 +430,24 @@
     return wrapper;
   }
 
+  function lessonFractionBars({ caption, fractions }) {
+    const figure = node('figure', 'regents-fraction-bars');
+    for (const [numerator, denominator] of fractions) {
+      const row = node('div', 'regents-fraction-row');
+      const label = rich('span', '\\(\\frac{' + numerator + '}{' + denominator + '}\\)');
+      const bar = node('div', 'regents-fraction-bar');
+      bar.style.gridTemplateColumns = 'repeat(' + denominator + ', 1fr)';
+      bar.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < denominator; i++) {
+        bar.append(node('span', i < numerator ? 'regents-fraction-filled' : undefined));
+      }
+      row.append(label, bar);
+      figure.append(row);
+    }
+    figure.append(node('figcaption', 'regents-muted', caption));
+    return figure;
+  }
+
   function renderLessonBlock(lesson, block) {
     const section = node('section', 'regents-lesson-block');
     section.dataset.lessonBlock = block.id;
@@ -421,6 +464,7 @@
         for (const equation of step.equations) row.append(rich('div', '\\[' + equation + '\\]', 'regents-example-equation'));
         if (step.note) row.append(rich('p', step.note, 'regents-muted'));
         if (block.table?.afterStep === index + 1) row.append(lessonTable(block.table));
+        if (block.fractionBars?.afterStep === index + 1) row.append(lessonFractionBars(block.fractionBars));
         list.append(row);
       }
       section.append(list);
@@ -769,6 +813,12 @@
   window.Regents = { api, message, run, replaceActivity, returnHome, renderResults, loadPublic,
     showTutor, tutorVisible: () => !tutorPanel.classList.contains('hidden'),
     activeCourse: () => course, activitySignal: () => scope.signal };
+  function openExam(id) {
+    course = 'algebra-i';
+    view = 'exams';
+    showCourse();
+    RegentsExams.open(id).catch((error) => message(error.message));
+  }
   document.addEventListener('DOMContentLoaded', () => {
     setCurrentYear('currentYearRegents');
     loadPublic();
@@ -776,6 +826,7 @@
     window.addEventListener('authTokenExpired', () => updateStudent(null));
     for (const control of courseButtons) control.addEventListener('click', () => {
       course = control.dataset.course;
+      if (course === 'algebra-ii' && view === 'exams') view = 'lessons';
       showCourse();
       history.replaceState(null, '', libraryUrl());
     });
@@ -791,5 +842,6 @@
     if (params.has('assignment')) sharePath = { assigned: true, id: params.get('assignment') };
     else if (params.has('quiz')) openQuiz(params.get('quiz'), false);
     else if (params.has('lesson')) openLesson(params.get('lesson'));
+    else if (params.has('exam')) openExam(params.get('exam'));
   });
 })();

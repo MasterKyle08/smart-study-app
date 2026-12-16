@@ -62,8 +62,8 @@
             <section id="regentsLibrary" aria-label="Public practice">
                 <div class="regents-library-bar">
                     <div class="regents-course-tabs" role="group" aria-label="Regents course">
-                        <button type="button" data-course="algebra-ii" aria-pressed="true">Algebra II</button>
-                        <button type="button" data-course="algebra-i" aria-pressed="false">Algebra I</button>
+                        <button type="button" data-course="algebra-i" aria-pressed="true">Algebra I</button>
+                        <button type="button" data-course="algebra-ii" aria-pressed="false">Algebra II</button>
                     </div>
                     <div class="regents-library-links">
                         <button id="toggleAssignments" type="button" class="btn-secondary" aria-controls="regentsAssignmentPanel" aria-expanded="false">Your assignments</button>
@@ -77,6 +77,7 @@
                 <div class="regents-course-tabs regents-library-views" role="group" aria-label="Library view">
                     <button type="button" data-library-view="lessons" aria-pressed="true">Lessons</button>
                     <button type="button" data-library-view="quizzes" aria-pressed="false">Quizzes</button>
+                    <button type="button" data-library-view="exams" aria-pressed="false">Released exams</button>
                 </div>
                 <div id="regentsStudyPath" class="regents-study-path">
                     <aside class="regents-study-nav" aria-label="Study path">
@@ -87,8 +88,8 @@
                     <section id="regentsPublic" class="regents-study-content" aria-live="polite"></section>
                 </div>
                 <div id="regentsResources" class="regents-resources">
-                    <a class="regents-back" href="https://www.nysed.gov/state-assessment/algebra-ii">NYSED Algebra II standards and reference sheet</a>
-                    <a class="regents-back" href="https://www.nysedregents.org/algebratwo/">Released Algebra II exams</a>
+                    <a class="regents-back" href="https://www.nysed.gov/state-assessment/algebra-i">NYSED Algebra I standards and reference sheet</a>
+                    <a class="regents-back" href="https://www.nysedregents.org/algebraone/">Released Algebra I exams</a>
                 </div>
             </section>
             <section id="regentsTutor" class="surface-card regents-section hidden" aria-labelledby="tutorHeading">
@@ -169,6 +170,7 @@
     <script src="/js/regents-input.js"></script>
     <script src="/js/regents-chat.js"></script>
     <script src="/js/regents.js"></script>
+    <script src="/js/regents-exams.js"></script>
     <script src="/js/regents-tutor.js"></script>
 <p class="text-center text-sm p-4"><a href="/privacy.html" class="underline">Privacy and data handling</a></p>
 </body>

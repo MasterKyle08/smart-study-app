@@ -62,11 +62,13 @@
     ['sine', 'Sine', 'Scale, angle multiplier, horizontal shift, vertical shift'],
     ['cosine', 'Cosine', 'Scale, angle multiplier, horizontal shift, vertical shift'],
     ['tangent', 'Tangent', 'Scale, angle multiplier, horizontal shift, vertical shift'],
+    ['scatter', 'Scatterplot', 'Coordinate pairs separated by semicolons'],
   ];
 
   function graphY({ kind, coefficients }, x) {
     const [a, b, c, d] = coefficients;
     if (kind === 'square-root') return a * Math.sqrt(x - b) + c;
+    if (kind === 'absolute-value') return a * Math.abs(x - b) + c;
     if (kind === 'cube-root') return a * Math.cbrt(x - b) + c;
     if (kind === 'exponential') return a * b ** (x - c) + d;
     if (kind === 'logarithmic') return a * Math.log(x - c) / Math.log(b) + d;
@@ -82,10 +84,15 @@
   }
 
   function showGraph({ points = [], graph, line = false, connect = false } = {}) {
+    if (graph?.kind === 'scatter') {
+      points = graph.points;
+      graph = undefined;
+    }
     const canvas = node('canvas', 'regents-grid');
     canvas.width = canvas.height = size * 2;
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', 'Coordinate grid from negative ten to ten on both axes.');
+    const coordinates = points.map((point) => '(' + point.join(', ') + ')').join(', ');
+    canvas.setAttribute('aria-label', 'Coordinate grid from negative ten to ten on both axes.' + (coordinates ? ' Points ' + coordinates + '.' : ''));
     const context = canvas.getContext('2d');
     context.scale(2, 2);
 
@@ -132,6 +139,7 @@
           let previousX;
           for (let i = 0; i <= 800; i++) {
             const x = i / 40 - 10;
+            if (graph.domain && (x < graph.domain[0] || x > graph.domain[1])) continue;
             const y = graphY(graph, x);
             if (!Number.isFinite(y)) {
               connected = false;
@@ -267,7 +275,7 @@
     return wrapper;
   }
 
-  function writtenWork(title, value, onChange) {
+  function writtenWork(title, value, onChange, { id = 'regents-work-equation' } = {}) {
     const wrapper = node('div', 'regents-form');
     const input = textField('work', value, { multiline: true, maxLength: 2400 });
     input.placeholder = 'Enter one step per line. You can also explain your reasoning in words.';
@@ -281,7 +289,7 @@
     input.addEventListener('input', refresh);
     const equationPanel = node('details');
     let latex = '';
-    const equation = mathAnswer('', (value) => { latex = value; }, { id: 'regents-work-equation', title: 'Equation or expression' });
+    const equation = mathAnswer('', (value) => { latex = value; }, { id, title: 'Equation or expression' });
     const add = button('Insert into work', () => {
       const line = '\\(' + latex.trim() + '\\)';
       if (!latex.trim() || input.value.length + line.length + 1 > input.maxLength) return;

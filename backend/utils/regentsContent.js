@@ -47,6 +47,12 @@ function graphPoints(value, count) {
 function normalizeGraph(graph) {
   if (graph == null) return undefined;
   const { kind } = graph;
+  if (kind === 'scatter') {
+    if (!Array.isArray(graph.points) || graph.points.length < 2 || graph.points.length > 40) {
+      throw bad('A scatterplot needs between 2 and 40 points.');
+    }
+    return { kind, points: graph.points.map((point) => numbers(point, 2, 10, 'scatterplot coordinate')) };
+  }
   const size = kind === 'polynomial' && Array.isArray(graph.coefficients) && [4, 5].includes(graph.coefficients.length)
     ? graph.coefficients.length
     : Object.hasOwn(graphSizes, kind) ? graphSizes[kind] : null;

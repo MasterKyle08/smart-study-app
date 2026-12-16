@@ -1,4 +1,5 @@
 const catalog = require('./regentsCatalog');
+const { alternates: algebraOne } = require('./regentsAlgebraOne');
 const { normalizeQuestions } = require('../utils/regentsContent');
 
 const m = (value) => '\\(' + value + '\\)';
@@ -130,13 +131,14 @@ const bank = {
 
 const alternateFor = new Map();
 for (const quiz of catalog.filter(({ diagnostic }) => !diagnostic)) {
-  const entries = bank[quiz.id];
-  if (entries.length !== quiz.questions.length) throw new Error('Incomplete alternate bank for ' + quiz.id);
+  const entries = bank[quiz.id] || [];
   let alternatives;
   try {
-    alternatives = normalizeQuestions(quiz.questions.map((question, index) => ({
-      ...question, ...entries[index],
-    })));
+    alternatives = normalizeQuestions(quiz.questions.map((question, index) => {
+      const alternate = algebraOne.get(question) || entries[index];
+      if (!alternate) throw new Error('Missing alternate for ' + question.skill);
+      return { ...question, ...alternate };
+    }));
   } catch (error) {
     throw new Error(quiz.id + ': ' + error.message, { cause: error });
   }

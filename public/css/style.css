@@ -3432,6 +3432,99 @@
 .regents-library-views {
   margin-block: .4rem .8rem;
 }
+.regents-exam {
+  display: grid;
+  min-width: 0;
+  gap: .8rem;
+  scroll-margin-top: 5.25rem;
+}
+.regents-exam h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.regents-exam h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.regents-exam-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(20rem, 1fr);
+  gap: 1rem;
+}
+.regents-exam-booklet, .regents-exam-answers {
+  min-width: 0;
+  display: grid;
+  gap: .65rem;
+  align-content: start;
+}
+.regents-exam-pdf {
+  width: 100%;
+  height: max(32rem, 72dvh);
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--surface-2);
+}
+.regents-exam-answers {
+  max-height: max(33rem, 76dvh);
+  overflow: auto;
+  padding: .2rem .5rem .5rem .2rem;
+}
+.regents-exam-rows {
+  display: grid;
+  gap: .65rem;
+}
+.regents-exam-submit {
+  justify-content: flex-end;
+}
+.regents-exam-answer, .regents-exam-review {
+  min-width: 0;
+  display: grid;
+  gap: .4rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+}
+.regents-exam-answer:has(select) {
+  grid-template-columns: minmax(0, 1fr) minmax(6rem, 8rem);
+  align-items: center;
+}
+.regents-exam-answer legend {
+  padding-inline: .2rem;
+  font-weight: 650;
+}
+.regents-exam-answers select {
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  padding-block: .35rem;
+}
+.regents-exam-review select {
+  justify-self: start;
+}
+.regents-exam-answers [aria-pressed="true"] {
+  border-color: var(--brand-text);
+  color: var(--brand-text);
+}
+.regents-exam-mobile {
+  display: none;
+}
+@media (max-width: 850px) {
+  .regents-exam-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .regents-exam-mobile {
+    display: flex;
+    width: fit-content;
+  }
+  .regents-exam-answers {
+    max-height: none;
+    overflow: visible;
+  }
+  .regents-exam[data-pane="booklet"] .regents-exam-answers, .regents-exam[data-pane="answers"] .regents-exam-booklet {
+    display: none;
+  }
+}
 .regents-lesson {
   line-height: 1.65;
 }
@@ -3557,6 +3650,35 @@
 }
 .regents-lesson-figure canvas {
   width: min(100%, 19rem);
+}
+.regents-fraction-bars {
+  display: grid;
+  gap: .4rem;
+  padding-block: .3rem;
+  width: min(100%, 23rem);
+}
+.regents-fraction-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.8rem minmax(0, 1fr);
+  gap: .45rem;
+}
+.regents-fraction-bar {
+  display: grid;
+  min-height: 1.5rem;
+  border: 1px solid var(--brand-text);
+  border-radius: .2rem;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.regents-fraction-bar span + span {
+  border-inline-start: 1px solid var(--surface);
+}
+.regents-fraction-filled {
+  background: var(--brand-text);
+}
+.regents-fraction-bars figcaption {
+  font-size: .87rem;
 }
 @media (max-width: 520px) {
   .regents-example-step {

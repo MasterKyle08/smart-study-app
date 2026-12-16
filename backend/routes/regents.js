@@ -4,6 +4,7 @@ const auth = require('../middleware/auth');
 const regents = require('../services/regents');
 const lessons = require('../services/regentsLessons');
 const help = require('../services/regentsHelp');
+const released = require('../models/regentsReleasedExams');
 const aiJob = require('../services/aiJob');
 const { text, bad } = require('../utils/input');
 const { normalizeQuestions } = require('../utils/regentsContent');
@@ -52,6 +53,9 @@ router.post('/public/:id/attempts', route(async (req, res) => {
 router.get('/public/:id/attempts/:attempt', route((req) => regents.resumePublic(req.params.id, req.params.attempt, practiceBrowser(req))));
 router.post('/public/:id/attempts/:attempt/submit', route((req) => regents.submitPublic(req.params.id, req.params.attempt, practiceBrowser(req), req.body)));
 router.get('/lessons', route(lessons.list));
+router.get('/exams', route(released.list));
+router.get('/exams/:id', route((req) => released.read(req.params.id)));
+router.post('/exams/:id/score', route((req) => released.score(req.params.id, req.body)));
 router.get('/lessons/:id', route((req) => lessons.read(req.params.id)));
 router.post('/lessons/:id/check/:check', route(async (req) => {
   const user = await auth.userFromRequest(req);

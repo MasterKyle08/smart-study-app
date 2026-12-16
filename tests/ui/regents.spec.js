@@ -3,6 +3,91 @@ const fs = require('node:fs');
 const { contrast } = require('./contrast');
 const diagnostic = require('../../backend/models/regentsDiagnostic');
 
+for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
+  test('Released Regents booklet and saved answer sheet in ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width, height: 920 });
+    await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname === 'www.nysedregents.org') {
+        return route.fulfill({ contentType: 'text/html', body: '<p>NYSED booklet fixture</p>' });
+      }
+      if (url.hostname !== '127.0.0.1') return route.abort();
+      return route.continue();
+    });
+    await page.goto('/regents');
+    await page.getByRole('button', { name: 'Released exams' }).click();
+    await expect(page.locator('#regentsPublic article')).toHaveCount(3);
+    await page.getByRole('link', { name: 'Open August 2026' }).click();
+    const frame = page.locator('iframe[title*="NYSED exam booklet"]');
+    await expect(frame).toHaveAttribute('src', /algone-82026-exam\.pdf#page=1/);
+    await expect(frame.contentFrame().getByText('NYSED booklet fixture')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Written rating guide' })).toHaveCount(0);
+    const phone = width === 390;
+    const tabs = page.getByRole('group', { name: 'Exam workspace' });
+    if (phone) await tabs.getByRole('button', { name: 'Answer sheet' }).click();
+    await page.getByLabel('Answer for question 1', { exact: true }).selectOption('3');
+    await page.getByRole('button', { name: 'Part II', exact: true }).click();
+    await page.getByLabel('Work for question 25', { exact: true }).fill('My first calculation');
+    await page.getByRole('button', { name: /View question 25/ }).click();
+    await expect(frame).toHaveAttribute('src', /#page=9$/);
+    await page.reload();
+    await expect(frame).toHaveAttribute('src', /#page=9$/);
+    if (phone) await tabs.getByRole('button', { name: 'Answer sheet' }).click();
+    await expect(page.getByLabel('Work for question 25', { exact: true })).toHaveValue('My first calculation');
+    await page.getByRole('button', { name: 'Part I', exact: true }).click();
+    await expect(page.getByLabel('Answer for question 1', { exact: true })).toHaveValue('3');
+    fs.mkdirSync('.local/artifacts', { recursive: true });
+    await page.screenshot({ path: '.local/artifacts/regents-released-' + theme + '.png', animations: 'disabled' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Submit for review' }).click();
+    await expect(page.getByText('2 / 48 Part I credits')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Written rating guide' })).toHaveAttribute('href', /algone-82026-rg\.pdf$/);
+    await expect(page.getByRole('link', { name: 'Review Linear and exponential models' }).first()).toBeVisible();
+    const written = page.getByLabel('Written credits for question 25', { exact: true });
+    await written.selectOption('2');
+    await expect(page.getByText('1 of 11 written questions scored')).toBeVisible();
+    if (!phone) {
+      const credits = page.getByLabel(/Written credits for question/);
+      for (let index = 1; index < 11; index++) await credits.nth(index).selectOption('0');
+      await expect(page.getByText('Raw practice total 4 / 82')).toBeVisible();
+    }
+  });
+}
+
+for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
+  test('Algebra I teaches equivalent fractions and links to the topic quiz in ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
+    await page.route('**/*', (route) => {
+      if (new URL(route.request().url()).hostname !== '127.0.0.1') return route.abort();
+      return route.continue();
+    });
+    await page.goto('/regents');
+    await expect(page.getByRole('button', { name: 'Algebra I', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('link', { name: 'Open Fractions and common denominators' }).click();
+    const nav = page.getByRole('navigation', { name: 'Worked examples' });
+    await expect(nav.getByRole('button')).toHaveCount(5);
+    await nav.getByRole('button', { name: 'Check the larger denominator first' }).click();
+    const diagram = page.locator('.regents-fraction-bars');
+    await expect(diagram.locator('.regents-fraction-bar').first().locator('span')).toHaveCount(4);
+    await expect(diagram.locator('.regents-fraction-bar').last().locator('span')).toHaveCount(8);
+    await expect(diagram.locator('.regents-fraction-bar').last().locator('.regents-fraction-filled')).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    fs.mkdirSync('.local/artifacts', { recursive: true });
+    await page.screenshot({ path: '.local/artifacts/regents-fractions-' + theme + '.png', animations: 'disabled' });
+    await nav.getByRole('button', { name: /List multiples/ }).click();
+    await expect(page.getByRole('row', { name: '12 Yes Yes' })).toBeVisible();
+    await page.getByRole('button', { name: 'Try the matching quiz' }).click();
+    await expect(page.getByText('Question 1 of 4')).toBeVisible();
+    await page.getByRole('button', { name: 'Back to practice' }).click();
+    await page.getByRole('button', { name: 'Mixed diagnostic', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Open Algebra I Regents mixed review' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Algebra I Regents diagnostic' })).toBeVisible();
+  });
+}
+
 for (const theme of ['light', 'dark']) {
   for (const width of [1440, 390]) {
     test('Average rate shows every substitution in ' + theme + ' at ' + width, async ({ page }) => {
@@ -55,7 +140,7 @@ for (const [theme, width, height] of [['light', 1440, 1000], ['dark', 390, 844]]
       }
       return route.continue();
     });
-    await page.goto('/regents');
+    await page.goto('/regents?course=algebra-ii');
     await expect(page.getByRole('button', { name: 'Lessons', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.locator('#regentsPublic a').first().click();
     await expect(page.getByRole('heading', { name: 'Self-checks' })).toBeVisible();
@@ -115,7 +200,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
       if (url.pathname === '/api/auth/me') return route.fulfill({ json: { user: null } });
       return route.continue();
     });
-    await page.goto('/regents');
+    await page.goto('/regents?course=algebra-ii');
     await expect(page.getByRole('button', { name: 'Algebra II', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#regentsPublic article')).toHaveCount(3);
     await expect(page.locator('.regents-lesson-number')).toHaveText(['1', '2', '3']);

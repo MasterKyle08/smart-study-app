@@ -73,7 +73,8 @@ async function runPublic(id, body) {
 
 function versionQuestions(quiz, previous = []) {
   return quiz.questions.map((original, index) => {
-    const last = previous[index]?.prompt;
+    const previousQuestion = previous[index];
+    const last = previousQuestion?.prompt;
     if (original.variation) {
       let generated;
       for (let draw = 0; draw < 5; draw++) {
@@ -85,7 +86,10 @@ function versionQuestions(quiz, previous = []) {
     }
     const alternate = alternates.get(original);
     if (!alternate || !last) return original;
-    const useAlternate = last === original.prompt;
+    // Choice order can change when a version is drawn. For questions with
+    // identical stems, compare choice content to distinguish the two versions.
+    const useAlternate = last === original.prompt && (last !== alternate.prompt ||
+      !original.options || original.options.every((option) => previousQuestion.options?.includes(option)));
     const question = useAlternate ? alternate : original;
     if (question.type !== 'choice') return question;
     const correct = question.options[question.answer];
