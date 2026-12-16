@@ -25,13 +25,11 @@ module.exports = function browserSecurity(req, res, next) {
   if (process.env.NODE_ENV === "production")
     res.set("Strict-Transport-Security", "max-age=31536000");
   const runner = req.path === "/js/code-worker.js";
-  const regentsFrames = ["/regents", "/regents/", "/regents.html"].includes(req.path)
-    ? " https://www.nysedregents.org" : "";
   res.set(
     "Content-Security-Policy",
     runner
       ? "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'"
-      : "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googlesyndication.com https://*.doubleclick.net; connect-src 'self' https://tessdata.projectnaptha.com https://*.googlesyndication.com https://*.doubleclick.net; worker-src 'self' blob:; frame-src https://*.googlesyndication.com https://*.doubleclick.net" + regentsFrames + "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      : "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googlesyndication.com https://*.doubleclick.net; connect-src 'self' https://tessdata.projectnaptha.com https://*.googlesyndication.com https://*.doubleclick.net; worker-src 'self' blob:; frame-src https://*.googlesyndication.com https://*.doubleclick.net; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   );
   if (req.path.startsWith("/api/")) {
     res.set("Cache-Control", "no-store");

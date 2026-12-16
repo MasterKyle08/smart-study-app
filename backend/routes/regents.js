@@ -5,6 +5,7 @@ const regents = require('../services/regents');
 const lessons = require('../services/regentsLessons');
 const help = require('../services/regentsHelp');
 const released = require('../models/regentsReleasedExams');
+const regentsBooklets = require('../services/regentsBooklets');
 const aiJob = require('../services/aiJob');
 const { text, bad } = require('../utils/input');
 const { normalizeQuestions } = require('../utils/regentsContent');
@@ -55,6 +56,15 @@ router.post('/public/:id/attempts/:attempt/submit', route((req) => regents.submi
 router.get('/lessons', route(lessons.list));
 router.get('/exams', route(released.list));
 router.get('/exams/:id', route((req) => released.read(req.params.id)));
+router.get('/exams/:id/booklet', async (req, res) => {
+  try {
+    const pdf = await regentsBooklets.load(released.booklet(req.params.id));
+    res.attachment('regents-' + req.params.id + '.pdf').set('Cache-Control', 'public, max-age=3600').send(pdf);
+  } catch (error) {
+    const status = error.statusCode || 502;
+    res.status(status).json({ message: status === 404 ? error.message : 'The NYSED booklet is temporarily unavailable.' });
+  }
+});
 router.post('/exams/:id/score', route((req) => released.score(req.params.id, req.body)));
 router.get('/lessons/:id', route((req) => lessons.read(req.params.id)));
 router.post('/lessons/:id/check/:check', route(async (req) => {

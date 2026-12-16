@@ -55,6 +55,7 @@ function score(id, body) {
 
 module.exports = {
   list: () => records.map(({ id, title }) => ({ id, title })),
+  booklet: (id) => exam(id).booklet,
   read: (id) => {
     const { title, booklet, pages, questions } = exam(id);
     return { id, title, booklet, pages, questions: questions.map(({ lessonId, ...question }) => question) };

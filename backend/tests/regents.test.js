@@ -110,6 +110,35 @@ test('Released exam scoring preserves booklet order and links all 105 questions 
   }
 });
 
+test('Released booklets only fetch known NYSED PDFs and recover after a bad upstream response', async (t) => {
+  const httpFetch = global.fetch;
+  const official = 'https://www.nysedregents.org/algebraone/826/algone-82026-exam.pdf';
+  const pdf = '%PDF-1.4\n%%EOF';
+  let calls = 0;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, official);
+    assert.equal(options.redirect, 'error');
+    calls++;
+    return new Response(calls === 1 ? '<html>Unavailable</html>' : pdf, {
+      headers: { 'content-type': 'application/pdf' },
+    });
+  });
+  const path = base + '/api/regents/exams/';
+  assert.equal((await httpFetch(path + 'unknown/booklet')).status, 404);
+  assert.equal(calls, 0);
+  assert.equal((await httpFetch(path + 'august-2026/booklet')).status, 502);
+  const results = await Promise.all([
+    httpFetch(path + 'august-2026/booklet'),
+    httpFetch(path + 'august-2026/booklet?url=https://example.test'),
+  ]);
+  for (const response of results) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/pdf');
+    assert.equal(await response.text(), pdf);
+  }
+  assert.equal(calls, 2);
+});
+
 test('Algebra I sets cover the Next Generation blueprint and grade both versions', async () => {
   const { quizzes } = require('../models/regentsAlgebraOne');
   const alternate = require('../models/regentsAlternates');

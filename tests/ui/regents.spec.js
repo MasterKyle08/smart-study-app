@@ -3,45 +3,105 @@ const fs = require('node:fs');
 const { contrast } = require('./contrast');
 const diagnostic = require('../../backend/models/regentsDiagnostic');
 
-for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
-  test('Released Regents booklet and saved answer sheet in ' + theme, async ({ page }) => {
+function bookletFixture() {
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  const kids = [];
+  for (let page = 1; page <= 24; page++) {
+    kids.push(objects.length + 1 + ' 0 R');
+    const content = [
+      '0 g BT /F1 21 Tf 56 710 Td (Algebra I practice booklet) Tj ET',
+      'BT /F1 14 Tf 56 677 Td (Sample booklet page ' + page + ') Tj ET',
+      'BT /F1 14 Tf 56 615 Td (Solve for x and show your work.) Tj ET',
+      'BT /F1 17 Tf 78 575 Td (3x + ' + page + ' = 24) Tj ET',
+      '0.5 G 56 528 m 546 528 l S 56 469 m 546 469 l S',
+      (page % 2 ? '0 0 .7' : '.7 0 0') + ' rg 30 740 18 18 re f',
+    ].join('\n');
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ' + (objects.length + 2) + ' 0 R >>',
+      '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream');
+  }
+  objects[1] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + kids.length + ' >>';
+  let pdf = '%PDF-1.4\n';
+  const offsets = ['0000000000 65535 f '];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(String(pdf.length).padStart(10, '0') + ' 00000 n ');
+    pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+  }
+  const xref = pdf.length;
+  pdf += 'xref\n0 ' + offsets.length + '\n' + offsets.join('\n') + '\ntrailer\n<< /Size ' +
+    offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+  return Buffer.from(pdf);
+}
+
+for (const [theme, width] of [['light', 1440], ['dark', 1440], ['light', 390], ['dark', 390]]) {
+  test('Released Regents booklet and saved answer sheet in ' + theme + ' at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 920 });
     await page.addInitScript((value) => localStorage.setItem('ss-theme', value), theme);
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (url.hostname === 'www.nysedregents.org') {
-        return route.fulfill({ contentType: 'text/html', body: '<p>NYSED booklet fixture</p>' });
-      }
       if (url.hostname !== '127.0.0.1') return route.abort();
+      if (url.pathname === '/api/regents/exams/august-2026/booklet') {
+        return route.fulfill({ contentType: 'application/pdf', body: bookletFixture() });
+      }
       return route.continue();
     });
     await page.goto('/regents');
     await page.getByRole('button', { name: 'Released exams' }).click();
     await expect(page.locator('#regentsPublic article')).toHaveCount(3);
     await page.getByRole('link', { name: 'Open August 2026' }).click();
-    const frame = page.locator('iframe[title*="NYSED exam booklet"]');
-    await expect(frame).toHaveAttribute('src', /algone-82026-exam\.pdf#page=1/);
-    await expect(frame.contentFrame().getByText('NYSED booklet fixture')).toBeVisible();
+    const canvas = page.locator('.regents-booklet-paper canvas');
+    await expect(canvas).toHaveAttribute('data-page', '1');
+    const samplePixel = () => canvas.evaluate((rendered) => Array.from(rendered.getContext('2d').getImageData(
+      Math.round(rendered.width * 39 / 612), Math.round(rendered.height * 43 / 792), 1, 1,
+    ).data).slice(0, 3));
+    const [initialRed, , initialBlue] = await samplePixel();
+    expect(initialBlue - initialRed).toBeGreaterThan(150);
     await expect(page.getByRole('link', { name: 'Written rating guide' })).toHaveCount(0);
     const phone = width === 390;
     const tabs = page.getByRole('group', { name: 'Exam workspace' });
+    if (phone) await tabs.getByRole('button', { name: 'Answer sheet' }).click();
+    const submit = page.getByRole('button', { name: 'Submit for review' });
+    await expect(submit).toBeInViewport();
+    await page.getByLabel('Answer for question 24', { exact: true }).scrollIntoViewIfNeeded();
+    await expect(submit).toBeInViewport();
+    const firstJump = page.getByRole('button', { name: /View question 1 on/ });
+    await firstJump.click();
+    await expect(canvas).toHaveAttribute('data-page', '2');
+    const [jumpedRed, , jumpedBlue] = await samplePixel();
+    expect(jumpedRed - jumpedBlue).toBeGreaterThan(150);
+    await expect(page.getByRole('link', { name: /Open NYSED PDF/ })).toHaveAttribute('href', /#page=2$/);
+    if (phone) {
+      await expect(page.getByRole('region', { name: 'Exam booklet page' })).toBeFocused();
+    } else {
+      await expect(firstJump).toHaveAttribute('aria-current', 'page');
+      expect((await page.locator('.regents-exam-booklet').boundingBox()).width).toBeGreaterThan(
+        (await page.getByRole('region', { name: 'Answer sheet' }).boundingBox()).width * 2);
+    }
+    const fittedWidth = (await canvas.boundingBox()).width;
+    await page.getByLabel('Booklet zoom').selectOption('1.5');
+    await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0).toBeGreaterThan(fittedWidth * 1.4);
+    await page.getByLabel('Booklet zoom').selectOption('1');
+    await expect.poll(async () => (await canvas.boundingBox())?.width).toBe(fittedWidth);
+    await page.screenshot({ path: '.local/artifacts/regents-booklet-' + theme + '-' + width + '.png', animations: 'disabled' });
     if (phone) await tabs.getByRole('button', { name: 'Answer sheet' }).click();
     await page.getByLabel('Answer for question 1', { exact: true }).selectOption('3');
     await page.getByRole('button', { name: 'Part II', exact: true }).click();
     await page.getByLabel('Work for question 25', { exact: true }).fill('My first calculation');
     await page.getByRole('button', { name: /View question 25/ }).click();
-    await expect(frame).toHaveAttribute('src', /#page=9$/);
+    await expect(canvas).toHaveAttribute('data-page', '9');
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(canvas).toHaveAttribute('data-page', '10');
+    await page.getByRole('button', { name: 'Previous page' }).click();
     await page.reload();
-    await expect(frame).toHaveAttribute('src', /#page=9$/);
+    await expect(canvas).toHaveAttribute('data-page', '9');
     if (phone) await tabs.getByRole('button', { name: 'Answer sheet' }).click();
     await expect(page.getByLabel('Work for question 25', { exact: true })).toHaveValue('My first calculation');
     await page.getByRole('button', { name: 'Part I', exact: true }).click();
     await expect(page.getByLabel('Answer for question 1', { exact: true })).toHaveValue('3');
     fs.mkdirSync('.local/artifacts', { recursive: true });
-    await page.screenshot({ path: '.local/artifacts/regents-released-' + theme + '.png', animations: 'disabled' });
+    await page.screenshot({ path: '.local/artifacts/regents-released-' + theme + '-' + width + '.png', animations: 'disabled' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     page.once('dialog', (dialog) => dialog.accept());
-    await page.getByRole('button', { name: 'Submit for review' }).click();
+    await submit.click();
     await expect(page.getByText('2 / 48 Part I credits')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Written rating guide' })).toHaveAttribute('href', /algone-82026-rg\.pdf$/);
     await expect(page.getByRole('link', { name: 'Review Linear and exponential models' }).first()).toBeVisible();
